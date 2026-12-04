@@ -1,0 +1,6 @@
+# Boğaz geçişleri: yalnızca OSRM kullanılamadığında tahmini araç süresi için.
+# Koordinatlar yaklaşıktır (geçişin iki yakadaki bağlantı noktaları); length_m geçişin kendi uzunluğu.
+city,name,zone_a,a_lat,a_lon,zone_b,b_lat,b_lon,length_m
+istanbul,15 Temmuz Şehitler Köprüsü,europe,41.0475,29.0255,asia,41.0440,29.0410,1560
+istanbul,Fatih Sultan Mehmet Köprüsü,europe,41.0930,29.0550,asia,41.0880,29.0670,1510
+istanbul,Avrasya Tüneli,europe,40.9930,28.9250,asia,40.9830,29.0600,14600

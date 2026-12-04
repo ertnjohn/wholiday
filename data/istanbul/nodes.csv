@@ -1,0 +1,65 @@
+node_id,name,city,zone,category,node_type,start_lat,start_lon,end_lat,end_lon,open_mon,open_tue,open_wed,open_thu,open_fri,open_sat,open_sun,fee_try,visit_duration_min,nature,history,adventure,relaxation,crowd,google_rating,hint,meal
+ist01,Ayasofya-i Kebir Camii,istanbul,europe,cami,1,41.0086,28.9802,,,09:00-19:00,09:00-19:00,09:00-19:00,09:00-19:00,14:30-19:00,09:00-19:00,09:00-19:00,0,45,1,5,1,2,5,,Namaz vakitlerinde ziyarete kısa süre kapanır,
+ist02,Sultanahmet Camii,istanbul,europe,cami,1,41.0054,28.9768,,,09:00-18:30,09:00-18:30,09:00-18:30,09:00-18:30,14:30-18:30,09:00-18:30,09:00-18:30,0,40,1,5,1,2,5,,Sabah erken saatlerde daha sakin,
+ist03,Topkapı Sarayı,istanbul,europe,saray,1,41.0115,28.9834,,,09:00-17:00,closed,09:00-17:00,09:00-17:00,09:00-17:00,09:00-17:00,09:00-17:00,500,180,2,5,1,2,4,,Salı kapalı; Müzekart geçerli,
+ist04,Yerebatan Sarnıcı,istanbul,europe,tarihi yapı,1,41.0084,28.9779,,,09:00-18:30,09:00-18:30,09:00-18:30,09:00-18:30,09:00-18:30,09:00-18:30,09:00-18:30,0,45,1,5,2,2,5,,"Kuyruk uzun olabilir, erken git",
+ist05,İstanbul Arkeoloji Müzeleri,istanbul,europe,müze,1,41.0117,28.9813,,,09:00-17:00,09:00-17:00,09:00-17:00,09:00-17:00,09:00-17:00,09:00-17:00,09:00-17:00,300,120,1,5,1,2,2,,Müzekart geçerli,
+ist06,Türk ve İslam Eserleri Müzesi,istanbul,europe,müze,1,41.0063,28.9748,,,09:00-17:00,09:00-17:00,09:00-17:00,09:00-17:00,09:00-17:00,09:00-17:00,09:00-17:00,200,75,1,5,1,2,2,,Halı koleksiyonu öne çıkıyor,
+ist07,Gülhane Parkı,istanbul,europe,park,1,41.013,28.981,,,07:00-22:00,07:00-22:00,07:00-22:00,07:00-22:00,07:00-22:00,07:00-22:00,07:00-22:00,0,60,4,3,1,5,3,,Lale zamanında (Nisan) çok güzel,
+ist08,Kapalıçarşı,istanbul,europe,çarşı,1,41.0107,28.968,,,08:30-19:00,08:30-19:00,08:30-19:00,08:30-19:00,08:30-19:00,08:30-19:00,closed,0,90,1,4,2,1,5,,Pazar kapalı,
+ist09,Mısır Çarşısı,istanbul,europe,çarşı,1,41.0166,28.9707,,,08:00-19:30,08:00-19:30,08:00-19:30,08:00-19:30,08:00-19:30,08:00-19:30,09:30-19:00,0,60,1,4,2,1,5,,Baharat ve lokum için,
+ist10,Süleymaniye Camii,istanbul,europe,cami,1,41.0162,28.9639,,,09:00-18:00,09:00-18:00,09:00-18:00,09:00-18:00,14:30-18:00,09:00-18:00,09:00-18:00,0,60,1,5,1,3,3,,Arka avludan Haliç manzarası,
+ist11,Galata Kulesi,istanbul,europe,manzara,1,41.0256,28.9742,,,08:30-23:00,08:30-23:00,08:30-23:00,08:30-23:00,08:30-23:00,08:30-23:00,08:30-23:00,650,60,1,4,2,1,5,,Müzekart geçerli; gün batımı çok kalabalık,
+ist12,İstiklal Caddesi Yürüyüşü,istanbul,europe,yürüyüş,2,41.0369,28.985,41.0284,28.9739,09:00-23:00,09:00-23:00,09:00-23:00,09:00-23:00,09:00-23:00,09:00-23:00,09:00-23:00,0,75,1,3,2,2,5,,Taksim'den Tünel'e; nostaljik tramvay,
+ist13,Dolmabahçe Sarayı,istanbul,europe,saray,1,41.0391,29.0004,,,closed,09:00-17:00,09:00-17:00,09:00-17:00,09:00-17:00,09:00-17:00,09:00-17:00,650,150,1,5,1,2,4,,Pazartesi kapalı,
+ist14,Kısa Boğaz Turu (Şehir Hatları),istanbul,europe,deneyim,1,41.0177,28.9735,,,14:30-16:30,14:30-16:30,14:30-16:30,14:30-16:30,14:30-16:30,14:30-16:30,14:30-16:30,170,120,4,3,2,4,3,,Eminönü iskelesinden günde bir sefer; saati kontrol et,
+ist15,Ortaköy Meydanı ve Camii,istanbul,europe,meydan,1,41.0473,29.0268,,,08:00-23:00,08:00-23:00,08:00-23:00,08:00-23:00,08:00-23:00,08:00-23:00,08:00-23:00,0,45,2,3,1,3,4,,Köprü manzarası ve kumpir,
+ist16,Bebek–Arnavutköy Sahil Yürüyüşü,istanbul,europe,yürüyüş,2,41.0772,29.0436,41.0676,29.0429,06:00-22:00,06:00-22:00,06:00-22:00,06:00-22:00,06:00-22:00,06:00-22:00,06:00-22:00,0,60,4,2,1,5,3,,Sabah ya da gün batımında,
+ist17,Rumeli Hisarı,istanbul,europe,tarihi yapı,1,41.0849,29.0568,,,closed,09:00-17:00,09:00-17:00,09:00-17:00,09:00-17:00,09:00-17:00,09:00-17:00,300,75,2,5,2,3,2,,Merdivenler dik; rahat ayakkabı,
+ist18,Emirgan Korusu,istanbul,europe,park,1,41.1083,29.0517,,,07:00-22:00,07:00-22:00,07:00-22:00,07:00-22:00,07:00-22:00,07:00-22:00,07:00-22:00,0,90,5,2,1,5,2,,Nisan'da lale festivali,
+ist19,Yıldız Parkı,istanbul,europe,park,1,41.049,29.012,,,07:00-22:00,07:00-22:00,07:00-22:00,07:00-22:00,07:00-22:00,07:00-22:00,07:00-22:00,0,60,5,2,1,5,2,,Şehrin ortasında sakin koru,
+ist20,Fener–Balat Yürüyüşü,istanbul,europe,yürüyüş,2,41.0292,28.9516,41.0345,28.948,08:00-21:00,08:00-21:00,08:00-21:00,08:00-21:00,08:00-21:00,08:00-21:00,08:00-21:00,0,90,1,4,3,2,3,,Renkli evler ve küçük kafeler,
+ist21,Pierre Loti Tepesi,istanbul,europe,manzara,1,41.0548,28.9338,,,08:00-23:00,08:00-23:00,08:00-23:00,08:00-23:00,08:00-23:00,08:00-23:00,08:00-23:00,0,60,3,2,1,4,3,,Haliç manzarası; teleferik ayrıca ücretli,
+ist22,Eyüp Sultan Camii,istanbul,europe,cami,1,41.0478,28.934,,,09:00-21:00,09:00-21:00,09:00-21:00,09:00-21:00,14:30-21:00,09:00-21:00,09:00-21:00,0,45,1,5,1,3,4,,Pierre Loti ile birlikte gezilebilir,
+ist23,Miniatürk,istanbul,europe,müze,1,41.0638,28.9484,,,09:00-19:00,09:00-19:00,09:00-19:00,09:00-19:00,09:00-19:00,09:00-19:00,09:00-19:00,990,120,2,3,2,3,3,,Açık hava; Müzekart geçmez,
+ist24,Rahmi M. Koç Müzesi,istanbul,europe,müze,1,41.0421,28.949,,,closed,10:00-17:00,10:00-17:00,10:00-17:00,10:00-17:00,10:00-18:00,10:00-18:00,600,150,1,4,3,2,2,,Pazartesi kapalı; denizaltı bölümü ilginç,
+ist25,Panorama 1453 Tarih Müzesi,istanbul,europe,müze,1,41.0187,28.9213,,,closed,08:30-16:30,08:30-16:30,08:30-16:30,08:30-16:30,08:30-16:30,08:30-16:30,300,45,1,5,2,1,2,,Pazartesi kapalı,
+ist26,Kariye Camii,istanbul,europe,cami,1,41.0311,28.9391,,,09:00-17:00,09:00-17:00,09:00-17:00,09:00-17:00,14:30-17:00,09:00-17:00,09:00-17:00,0,45,1,5,1,2,3,,Bizans mozaikleri,
+ist27,İstanbul Modern,istanbul,europe,müze,1,41.0263,28.9838,,,closed,10:00-18:00,10:00-18:00,10:00-18:00,10:00-18:00,10:00-18:00,10:00-18:00,500,120,1,2,2,2,3,,Pazartesi kapalı; çağdaş sanat,
+ist28,Pera Müzesi,istanbul,europe,müze,1,41.0318,28.9754,,,closed,10:00-19:00,10:00-19:00,10:00-19:00,10:00-19:00,10:00-19:00,12:00-18:00,300,90,1,4,1,2,2,,Kaplumbağa Terbiyecisi burada,
+ist29,Galataport Sahili,istanbul,europe,sahil,1,41.0275,28.985,,,10:00-22:00,10:00-22:00,10:00-22:00,10:00-22:00,10:00-22:00,10:00-22:00,10:00-22:00,0,60,2,1,1,4,4,,Deniz kenarında yürüyüş,
+ist30,Belgrad Ormanı (Neşet Suyu),istanbul,europe,doğa,1,41.179,28.988,,,06:00-20:00,06:00-20:00,06:00-20:00,06:00-20:00,06:00-20:00,06:00-20:00,06:00-20:00,0,150,5,1,3,5,1,,Şehir merkezine uzak; yürüyüş parkuru,
+ist31,Sakıp Sabancı Müzesi,istanbul,europe,müze,1,41.1064,29.0558,,,closed,10:00-18:00,10:00-18:00,10:00-18:00,10:00-18:00,10:00-18:00,10:00-18:00,300,90,2,4,1,3,2,,Pazartesi kapalı; Boğaz kıyısında köşk,
+ist32,Çemberlitaş Hamamı,istanbul,europe,deneyim,1,41.0085,28.9716,,,06:00-24:00,06:00-24:00,06:00-24:00,06:00-24:00,06:00-24:00,06:00-24:00,06:00-24:00,2500,90,1,4,2,5,2,,Fiyatı önceden sor,
+ist33,Kız Kulesi,istanbul,asia,tarihi yapı,1,41.0215,29.0072,,,09:00-18:00,09:00-18:00,09:00-18:00,09:00-18:00,09:00-18:00,09:00-18:00,09:00-18:00,750,90,2,4,2,3,4,,Salacak'tan tekneyle geçilir,
+ist34,Üsküdar Sahili ve Mihrimah Sultan Camii,istanbul,asia,sahil,1,41.027,29.0158,,,07:00-23:00,07:00-23:00,07:00-23:00,07:00-23:00,07:00-23:00,07:00-23:00,07:00-23:00,0,45,2,4,1,4,4,,Gün batımında tarihi yarımada manzarası,
+ist35,Kadıköy Çarşısı,istanbul,asia,çarşı,1,40.9906,29.0252,,,08:00-22:00,08:00-22:00,08:00-22:00,08:00-22:00,08:00-22:00,08:00-22:00,08:00-22:00,0,75,1,2,2,2,5,,Balıkçılar ve mezeciler,
+ist36,Moda Sahil Yürüyüşü,istanbul,asia,yürüyüş,2,40.9806,29.0251,40.9697,29.038,06:00-23:00,06:00-23:00,06:00-23:00,06:00-23:00,06:00-23:00,06:00-23:00,06:00-23:00,0,75,4,1,1,5,3,,Moda'dan Fenerbahçe Parkı'na,
+ist37,Çamlıca Kulesi,istanbul,asia,manzara,1,41.0256,29.0612,,,10:00-22:00,10:00-22:00,10:00-22:00,10:00-22:00,10:00-22:00,10:00-22:00,10:00-22:00,450,60,2,1,2,2,3,,Şehrin en yüksek seyir terası,
+ist38,Büyük Çamlıca Camii,istanbul,asia,cami,1,41.0272,29.0697,,,08:00-21:00,08:00-21:00,08:00-21:00,08:00-21:00,14:30-21:00,08:00-21:00,08:00-21:00,0,45,2,3,1,3,3,,Tepeden iki yaka manzarası,
+ist39,Beylerbeyi Sarayı,istanbul,asia,saray,1,41.0428,29.0414,,,closed,09:00-17:00,09:00-17:00,closed,09:00-17:00,09:00-17:00,09:00-17:00,400,75,2,5,1,3,2,,Pazartesi ve perşembe kapalı,
+ist40,Kuzguncuk Sokakları,istanbul,asia,semt,1,41.0358,29.0313,,,08:00-22:00,08:00-22:00,08:00-22:00,08:00-22:00,08:00-22:00,08:00-22:00,08:00-22:00,0,60,2,3,1,4,2,,Ahşap evler ve bostan,
+ist41,Çengelköy Sahili,istanbul,asia,sahil,1,41.051,29.0517,,,07:00-23:00,07:00-23:00,07:00-23:00,07:00-23:00,07:00-23:00,07:00-23:00,07:00-23:00,0,45,3,2,1,5,3,,Çay ve simit,
+ist42,Küçüksu Kasrı,istanbul,asia,saray,1,41.0793,29.0658,,,closed,09:00-17:00,09:00-17:00,closed,09:00-17:00,09:00-17:00,09:00-17:00,250,45,3,4,1,3,1,,Pazartesi ve perşembe kapalı,
+ist43,Hidiv Kasrı Korusu,istanbul,asia,park,1,41.0977,29.067,,,09:00-22:00,09:00-22:00,09:00-22:00,09:00-22:00,09:00-22:00,09:00-22:00,09:00-22:00,0,60,4,3,1,5,2,,Bahar aylarında lale bahçesi,
+ist44,Fethi Paşa Korusu,istanbul,asia,park,1,41.0328,29.0247,,,06:00-23:00,06:00-23:00,06:00-23:00,06:00-23:00,06:00-23:00,06:00-23:00,06:00-23:00,0,60,5,2,1,5,2,,Boğaz manzaralı yokuşlar,
+ist45,Polonezköy Tabiat Parkı,istanbul,asia,doğa,1,41.118,29.127,,,08:00-19:00,08:00-19:00,08:00-19:00,08:00-19:00,08:00-19:00,08:00-19:00,08:00-19:00,0,150,5,1,3,4,1,,Şehir merkezine uzak,
+ist46,Bağdat Caddesi Yürüyüşü,istanbul,asia,yürüyüş,2,40.979,29.056,40.96,29.08,10:00-22:00,10:00-22:00,10:00-22:00,10:00-22:00,10:00-22:00,10:00-22:00,10:00-22:00,0,90,1,1,1,2,4,,Kızıltoprak'tan Suadiye'ye; alışveriş,
+ist47,Tarihi Sultanahmet Köftecisi Selim Usta,istanbul,europe,restoran,1,41.008,28.9768,,,11:00-22:00,11:00-22:00,11:00-22:00,11:00-22:00,11:00-22:00,11:00-22:00,11:00-22:00,550,50,1,3,1,2,4,,Köfte ve piyaz,both
+ist48,Hamdi Restaurant,istanbul,europe,restoran,1,41.0168,28.9716,,,11:00-23:00,11:00-23:00,11:00-23:00,11:00-23:00,11:00-23:00,11:00-23:00,11:00-23:00,1300,75,1,2,1,3,4,,Haliç manzaralı kebapçı; akşam rezervasyon,both
+ist49,Pandeli,istanbul,europe,restoran,1,41.0166,28.9707,,,11:30-17:00,11:30-17:00,11:30-17:00,11:30-17:00,11:30-17:00,11:30-17:00,closed,1500,75,1,4,1,3,3,,Mısır Çarşısı girişinin üst katında,lunch
+ist50,Eminönü Balık Ekmek Tekneleri,istanbul,europe,restoran,1,41.0172,28.9727,,,09:00-22:00,09:00-22:00,09:00-22:00,09:00-22:00,09:00-22:00,09:00-22:00,09:00-22:00,250,30,2,2,2,2,5,,"Ayakta, hızlı ve ucuz",both
+ist51,Şehzade Cağ Kebap,istanbul,europe,restoran,1,41.014,28.9768,,,11:00-21:00,11:00-21:00,11:00-21:00,11:00-21:00,11:00-21:00,11:00-21:00,11:00-21:00,650,45,1,2,2,2,4,,Sirkeci'de cağ kebabı,both
+ist52,Kadınlar Pazarı Büryan Salonları,istanbul,europe,restoran,1,41.0157,28.9525,,,10:00-23:00,10:00-23:00,10:00-23:00,10:00-23:00,10:00-23:00,10:00-23:00,10:00-23:00,600,60,1,3,2,2,3,,Büryan kebabı ve perde pilavı,both
+ist53,Karaköy Lokantası,istanbul,europe,restoran,1,41.0245,28.979,,,12:00-23:00,12:00-23:00,12:00-23:00,12:00-23:00,12:00-23:00,12:00-23:00,12:00-23:00,1000,75,1,2,1,3,3,,"Öğlen esnaf lokantası, akşam meyhane",both
+ist54,Fıccın,istanbul,europe,restoran,1,41.033,28.9768,,,08:00-23:00,08:00-23:00,08:00-23:00,08:00-23:00,08:00-23:00,08:00-23:00,08:00-23:00,550,60,1,3,1,3,3,,Çerkez mantısı,both
+ist55,Asmalı Cavit,istanbul,europe,restoran,1,41.0309,28.9745,,,18:00-24:00,18:00-24:00,18:00-24:00,18:00-24:00,18:00-24:00,18:00-24:00,18:00-24:00,1800,120,1,2,1,4,4,,Klasik meyhane; rezervasyon,dinner
+ist56,Kızılkayalar,istanbul,europe,restoran,1,41.0366,28.9858,,,00:00-24:00,00:00-24:00,00:00-24:00,00:00-24:00,00:00-24:00,00:00-24:00,00:00-24:00,150,20,1,1,2,1,5,,Taksim'in ıslak hamburgeri,both
+ist57,Zübeyir Ocakbaşı,istanbul,europe,restoran,1,41.0352,28.984,,,12:00-24:00,12:00-24:00,12:00-24:00,12:00-24:00,12:00-24:00,12:00-24:00,12:00-24:00,1300,90,1,2,2,3,4,,Ocakbaşı; akşam kalabalık,both
+ist58,Ortaköy Kumpir Tezgâhları,istanbul,europe,restoran,1,41.0475,29.0263,,,10:00-24:00,10:00-24:00,10:00-24:00,10:00-24:00,10:00-24:00,10:00-24:00,10:00-24:00,400,30,2,1,1,2,5,,Köprü manzarasında kumpir,both
+ist59,Emirgan Sütiş,istanbul,europe,restoran,1,41.1075,29.0545,,,07:00-23:00,07:00-23:00,07:00-23:00,07:00-23:00,07:00-23:00,07:00-23:00,07:00-23:00,700,60,3,1,1,4,3,,Boğaz kenarında,both
+ist60,Çiya Sofrası,istanbul,asia,restoran,1,40.9899,29.0262,,,11:00-22:00,11:00-22:00,11:00-22:00,11:00-22:00,11:00-22:00,11:00-22:00,11:00-22:00,800,60,1,4,2,3,4,,Anadolu mutfağı,both
+ist61,Halil Lahmacun,istanbul,asia,restoran,1,40.9905,29.0275,,,11:00-22:00,11:00-22:00,11:00-22:00,11:00-22:00,11:00-22:00,11:00-22:00,11:00-22:00,450,40,1,2,1,2,4,,Kadıköy'ün klasik lahmacuncusu,both
+ist62,Kanaat Lokantası,istanbul,asia,restoran,1,41.025,29.016,,,06:00-23:00,06:00-23:00,06:00-23:00,06:00-23:00,06:00-23:00,06:00-23:00,06:00-23:00,650,60,1,3,1,3,3,,1933'ten beri esnaf lokantası,both
+ist63,Kadıköy Balıkçılar Çarşısı Restoranları,istanbul,asia,restoran,1,40.9904,29.025,,,12:00-23:00,12:00-23:00,12:00-23:00,12:00-23:00,12:00-23:00,12:00-23:00,12:00-23:00,1300,90,2,1,1,3,4,,Taze balık ve meze,both
+ist64,Kuzguncuk Fırın ve Kahvaltı Evleri,istanbul,asia,restoran,1,41.036,29.0318,,,08:00-21:00,08:00-21:00,08:00-21:00,08:00-21:00,08:00-21:00,08:00-21:00,08:00-21:00,600,60,2,2,1,4,2,,Sakin mahalle havası,both
