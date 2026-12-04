@@ -10,7 +10,9 @@ from data.hotels import DemoProvider, HotelSourceError, parse_serpapi_properties
 from planner.budget import free_money, minimum_budget, plan_limit
 from planner.create_plan import create_plan, normalize_inputs, shift_inputs
 from planner.deals import candidate_shifts, find_deal
-from planner.hotel_selection import select_hotel
+import config
+from planner.hotel_selection import (choose_hotel, median_price, pick_group, price_groups,
+                                      select_hotel)
 from planner.transport import taxi_fare
 from planner.validation import validate_plan
 from tests.conftest import FakeHotelProvider, next_weekday
@@ -108,15 +110,90 @@ def test_parallel_search(fresh_db):
 
 # ---------------- B5: otel seçimi ve ana akış ----------------
 
-def test_select_hotel_prefers_closer():
-    hotels = [{"hotel_id": "far", "lat": 41.10, "lon": 29.10, "total_price_try": 1000},
-              {"hotel_id": "near", "lat": 41.01, "lon": 28.98, "total_price_try": 2000},
-              {"hotel_id": "lux", "lat": 41.008, "lon": 28.978, "total_price_try": 9000}]
+def _h(hid, price, lat=41.01, lon=28.98, rating=4.2, reviews=100):
+    return {"hotel_id": hid, "lat": lat, "lon": lon, "total_price_try": price,
+            "rating": rating, "review_count": reviews}
+
+
+def test_price_groups_and_group_choice():
+    # Açıklamadaki örnek: 5 grup, ortancalar 2.500 / 3.800 / 5.000 / 6.800 / 12.000 TL
+    hotels = []
+    for g, prices in enumerate([(2400, 2500, 2600), (3700, 3800, 3900), (4900, 5000, 5100),
+                                (6700, 6800, 6900), (11000, 12000, 13000)]):
+        hotels += [_h(f"g{g}-{i}", p) for i, p in enumerate(prices)]
+    groups = price_groups(hotels)
+    assert len(groups) == 5 and all(len(g) == 3 for g in groups)
+    assert [median_price(g) for g in groups] == [2500, 3800, 5000, 6800, 12000]
+    assert pick_group(groups, 9000) == 2          # 9.000 x 0,70 = 6.300 -> Orta
+    assert pick_group(groups, 4000) == 0          # 2.800 -> Ekonomik
+    assert pick_group(groups, 20000) == 4         # 14.000 -> Lüks
+    assert pick_group(groups, 1000) == 0          # hiçbiri sığmıyor -> en ucuz grup
+    hotel, info = choose_hotel(hotels, 9000, [(41.01, 28.98)])
+    assert hotel["hotel_id"].startswith("g2-") and info["group_name"] == "Orta"
+
+
+def test_group_follows_money_left():
     points = [(41.008, 28.978), (41.011, 28.983)]
-    assert select_hotel(hotels, 2500, points)["hotel_id"] == "near"
-    assert select_hotel(hotels, 1500, points)["hotel_id"] == "far"
+    hotels = [_h("cheap", 1000, 41.10, 29.10), _h("far", 2000, 41.10, 29.10),
+              _h("near", 2100, 41.01, 28.98), _h("lux", 9000, 41.008, 28.978)]
+    # 4 otel -> 4 grup; 3.000 TL x 0,70 = 2.100 -> 3. grup (near)
+    assert select_hotel(hotels, 3000, points)["hotel_id"] == "near"
+    # 1.500 TL x 0,70 = 1.050 -> en ucuz grup
+    assert select_hotel(hotels, 1500, points)["hotel_id"] == "cheap"
     assert select_hotel(hotels, 500, points) is None
-    assert select_hotel(hotels, 2500, [])["hotel_id"] == "far"           # durak yoksa en ucuz
+    assert select_hotel(hotels, 1500, [])["hotel_id"] == "cheap"          # durak yoksa en ucuz
+
+
+def test_nearest_within_group(monkeypatch):
+    monkeypatch.setattr(config, "HOTEL_PRICE_GROUPS", 1)                  # tek grup
+    points = [(41.008, 28.978), (41.011, 28.983)]
+    hotels = [_h("far", 1000, 41.10, 29.10), _h("near", 2000, 41.01, 28.98),
+              _h("lux", 9000, 41.008, 28.978)]
+    best, info = choose_hotel(hotels, 2500, points)                       # lux sığmıyor
+    assert best["hotel_id"] == "near" and info["reason"] == "nearest"
+
+
+def test_rating_breaks_ties_among_near_hotels(monkeypatch):
+    monkeypatch.setattr(config, "HOTEL_PRICE_GROUPS", 1)
+    points = [(41.0100, 28.9800)]
+    hotels = [_h("nearest", 2000, 41.0100, 28.9800, rating=3.9, reviews=500),
+              _h("good", 2000, 41.0130, 28.9800, rating=4.8, reviews=900),       # ~0,33 km
+              _h("few", 2000, 41.0105, 28.9800, rating=5.0, reviews=2),          # az yorum
+              _h("far-best", 2000, 41.0300, 28.9800, rating=5.0, reviews=3000)]  # ~2,2 km
+    best, info = choose_hotel(hotels, 10000, points)
+    assert best["hotel_id"] == "good" and info["reason"] == "rating"
+
+
+def test_serpapi_searches_every_district_and_merges(monkeypatch):
+    from data.hotels import SerpApiProvider
+    calls = []
+
+    def fake_one(self, query, check_in, check_out, people):
+        calls.append(query)
+        if query == "B":
+            raise HotelSourceError("bir ilçe hata verdi")
+        return [{"hotel_id": "shared", "total_price_try": 900 if query == "C" else 1000},
+                {"hotel_id": f"only-{query}", "total_price_try": 500}]
+    monkeypatch.setattr(SerpApiProvider, "_search_one", fake_one)
+    p = SerpApiProvider(api_key="x")
+    d = next_weekday(2)
+    out = p.search({"hotel_query": "A; B ;C"}, d, d + timedelta(days=1), 1)
+    assert sorted(calls) == ["A", "B", "C"]
+    ids = {h["hotel_id"]: h["total_price_try"] for h in out}
+    assert ids == {"shared": 900, "only-A": 500, "only-C": 500}          # tekil, ucuz olan
+    monkeypatch.setattr(SerpApiProvider, "_search_one",
+                        lambda *a: (_ for _ in ()).throw(HotelSourceError("hepsi")))
+    with pytest.raises(HotelSourceError):
+        p.search({"hotel_query": "A;B"}, d, d + timedelta(days=1), 1)
+
+
+def test_parse_property_price():
+    from data.hotels import parse_serpapi_property_price
+    payload = {"name": "Otel", "rate_per_night": {"extracted_lowest": 1500},
+               "total_rate": {"extracted_lowest": 3100}, "overall_rating": 4.5, "reviews": 80}
+    h = parse_serpapi_property_price(payload, "tok", nights=2)
+    assert h["hotel_id"] == "tok" and h["total_price_try"] == 3100 and h["nightly_price_try"] == 1500
+    assert parse_serpapi_property_price({"name": "Fiyatsız"}, "tok", 2) is None
 
 
 def test_create_plan_ok(fresh_db):

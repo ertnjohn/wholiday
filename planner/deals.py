@@ -4,7 +4,8 @@
 #
 # * Yalnızca "tarihlerim esnek" işaretliyse çalışır.
 # * Tatil süresi aynı kalacak şekilde ±3 gün kaydırılmış 6 tarih PARALEL aranır.
-# * Planda seçilen otel o tarihin listesinde yoksa o tarih atlanır.
+# * Her tarih için genel liste değil, planda seçilen OTELİN KENDİ fiyatı sorulur (property_token,
+#   tarih başına 1 arama). Otel o tarihte fiyat vermiyorsa o tarih atlanır.
 # * Seçilen otel en az %10 ucuzsa öneri döner; tasarruf "yaklaşık" olarak gösterilir
 #   (kabul edilince plan baştan kurulur, otel ve mekânlar değişebilir).
 #
@@ -17,7 +18,7 @@ import sqlite3
 from datetime import date, datetime, timedelta
 
 import config
-from data.hotel_cache import get_hotels_many
+from data.hotel_cache import get_hotel_prices
 
 
 def candidate_shifts(arrival: datetime, today: date, max_shift: int = config.DEAL_SHIFT_DAYS) -> list[int]:
@@ -40,17 +41,14 @@ def find_deal(conn: sqlite3.Connection, plan: dict, *, provider=None,
         return None
     pairs = {k: ((arrival + timedelta(days=k)).date(), (departure + timedelta(days=k)).date())
              for k in shifts}
-    results = get_hotels_many(conn, inp["city"], list(pairs.values()), inp["people"],
-                              provider=provider, now=now)
+    prices = get_hotel_prices(conn, inp["city"], hotel["hotel_id"], list(pairs.values()),
+                              inp["people"], provider=provider, now=now)
     base = hotel["total_price_try"]
     best = None
     for k, pair in pairs.items():
-        res = results.get(pair)
-        if not res:
-            continue
-        same = next((h for h in res.hotels if h["hotel_id"] == hotel["hotel_id"]), None)
+        same = prices.get(pair)
         if same is None:
-            continue                         # otel o tarihte listede yok -> atlanır
+            continue                         # otel o tarihte fiyat vermiyor -> atlanır
         saving = base - same["total_price_try"]
         if best is None or saving > best[1]:
             best = (k, saving, same["total_price_try"])

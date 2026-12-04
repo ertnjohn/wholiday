@@ -1,36 +1,34 @@
-# B5 (yardımcı) — Rota odaklı otel seçimi (madde 6, bütçeye göre kalite eklendi).
+# B5 (yardımcı) — Rota odaklı otel seçimi (madde 6) + bütçeye göre otel sınıfı.
 #
-# Gezi planı kurulduktan sonra, kalan paraya sığan oteller arasından seçim yapılır:
-#   * Para sıkışıksa: plandaki yerlere ORTALAMA KUŞ UÇUŞU uzaklığı en az olan otel.
-#   * Para bol kaldıkça: puanı (kalitesi) daha yüksek ama biraz daha uzak bir otel seçilebilir.
+# 1. Fiyat grupları: şehrin otel listesi (6 ilçe araması, ~100–120 otel) toplam fiyata göre
+#    ucuzdan pahalıya sıralanıp HOTEL_PRICE_GROUPS (5) eşit gruba bölünür:
+#        1 Ekonomik · 2 Uygun · 3 Orta · 4 Konforlu · 5 Lüks
+#    Gruplar her aramada canlı listeden çıkar; bu yüzden tarih, sezon ve enflasyonla
+#    kendiliğinden güncel kalır (sabit TL aralıkları kullanılmaz).
 #
-# "Bolluk" (0..1): en ucuz uygun otel alındığında otele ayrılabilecek paranın ne kadarının
-#   boşta kalacağı.  bolluk = 1 - en_ucuz_otel / otele_kalan_para
-#   Örnek: otele 20.000 TL kalıyor, en ucuz otel 4.000 TL -> bolluk 0,8 (çok bol)
-#          otele 5.000 TL kalıyor, en ucuz otel 4.500 TL -> bolluk 0,1 (sıkışık)
+# 2. Grup seçimi: gezi planı kurulduktan sonra otele kalan para H = plan sınırı - gezi maliyeti.
+#    Ortanca fiyatı H x HOTEL_GROUP_SHARE (0,70)'i geçmeyen EN ÜST grup seçilir; hiçbiri
+#    uymuyorsa en ucuz grup. Oran, otele kalan paranın bir kısmı serbest paraya kalsın diyedir.
+#    Örnek (2 gece): grup ortancaları 2.500 / 3.800 / 5.000 / 6.800 / 12.000 TL
+#        H = 9.000 TL -> 6.300 TL'ye sığan en üst grup: 3 (Orta)
+#        H = 4.000 TL -> 2.800 TL -> 1 (Ekonomik)
 #
-# Her otel için puan:
-#   puan = QUALITY_WEIGHT x bolluk x kalite
-#          - (otelin uzaklığı - en yakın otelin uzaklığı) / DISTANCE_REF_KM
-#          - PRICE_WEIGHT x otel fiyatı / otele kalan para
-# Ayrıca hiçbir otel en yakın seçenekten MAX_EXTRA_KM x bolluk km'den daha uzak olamaz.
-# Bolluk 0'a yakınken kalite etkisizleşir ve eski kural (en yakın otel) geçerli olur.
+# 3. Grup içinde seçim: yalnızca fiyatı H'ye sığan oteller aday olur. Plandaki yerlere ORTALAMA
+#    KUŞ UÇUŞU uzaklığı en az olan otel bulunur; ondan en fazla HOTEL_NEAR_SLACK_KM (0,5 km)
+#    uzak olanlar arasında Google puanı (yorum sayısına göre düzeltilmiş) en yüksek olan seçilir.
+#    Tip 2 düğümlerde (başlangıç != bitiş) iki noktanın ortası kullanılır.
 #
-# Kalite (0..1): Google puanından. Az yorumlu otellerin puanı ortalamaya çekilir
-# (ör. 3 yorumla 5,0 alan otel, 2.000 yorumla 4,6 alan otelden daha iyi sayılmaz).
-# Puanı olmayan ilanlar (çoğu kiralık daire) ortalamanın biraz altında sayılır.
+# Az yorumlu otellerin puanı ortalamaya çekilir (ör. 3 yorumla 5,0 alan otel, 2.000 yorumla
+# 4,6 alan otelden daha iyi sayılmaz). Puanı olmayan ilanlar ortalamanın biraz altında sayılır.
 from __future__ import annotations
 
+import config
 from data.travel_matrix import haversine_m
 
-QUALITY_WEIGHT = 3.0     # en kötüden en iyi kaliteye geçiş, bütçe çok bolken ~3 km'ye değer
-DISTANCE_REF_KM = 1.0    # ortalama uzaklıktaki her 1 km'lik artış 1 puan düşürür
-PRICE_WEIGHT = 0.3       # otele kalan paranın tamamını harcamak 0,3 puan düşürür
-MAX_EXTRA_KM = 3.0       # en yakın otelden en fazla bu kadar uzak (bolluk 1 iken)
+GROUP_NAMES_5 = ("Ekonomik", "Uygun", "Orta", "Konforlu", "Lüks")
 PRIOR_RATING = 3.8       # az yorumlu otellerin puanının çekildiği ortalama
 PRIOR_COUNT = 20         # bu kadar yoruma kadar ortalamaya çekme etkisi belirgin
 UNKNOWN_RATING = 3.5     # puanı hiç olmayan ilan
-RATING_FLOOR, RATING_TOP = 3.0, 5.0   # kalite bu aralıkta 0..1'e ölçeklenir
 
 
 def stop_points(trip: dict, nodes_by_id: dict) -> list[tuple[float, float]]:
@@ -58,39 +56,78 @@ def adjusted_rating(hotel: dict) -> float:
     return (rating * count + PRIOR_RATING * PRIOR_COUNT) / (count + PRIOR_COUNT)
 
 
-def hotel_quality(hotel: dict) -> float:
-    q = (adjusted_rating(hotel) - RATING_FLOOR) / (RATING_TOP - RATING_FLOOR)
-    return max(0.0, min(1.0, q))
+def group_name(index: int, count: int) -> str:
+    # index 0'dan başlar
+    if count == len(GROUP_NAMES_5):
+        return GROUP_NAMES_5[index]
+    return f"{index + 1}. fiyat grubu"
+
+
+def price_groups(hotels: list[dict], count: int | None = None) -> list[list[dict]]:
+    # Toplam fiyata göre ucuzdan pahalıya eşit (±1) gruplar. Otel sayısı grup sayısından azsa
+    # her otel kendi grubudur.
+    count = count or config.HOTEL_PRICE_GROUPS
+    ordered = sorted(hotels, key=lambda h: (h["total_price_try"], h["hotel_id"]))
+    n = max(1, min(count, len(ordered)))
+    size = len(ordered)
+    return [ordered[i * size // n:(i + 1) * size // n] for i in range(n)]
+
+
+def median_price(group: list[dict]) -> float:
+    prices = sorted(h["total_price_try"] for h in group)
+    mid = len(prices) // 2
+    return prices[mid] if len(prices) % 2 else (prices[mid - 1] + prices[mid]) / 2
+
+
+def pick_group(groups: list[list[dict]], money_left: float, share: float | None = None) -> int:
+    # Ortanca fiyatı money_left x share'i geçmeyen en üst grubun sırası; yoksa 0 (en ucuz)
+    share = share or config.HOTEL_GROUP_SHARE
+    target = money_left * share
+    chosen = 0
+    for i, g in enumerate(groups):
+        if g and median_price(g) <= target + 1e-6:
+            chosen = i
+    return chosen
 
 
 def choose_hotel(hotels: list[dict], money_left: float,
                  points: list[tuple[float, float]]) -> tuple[dict | None, dict]:
     # money_left: plan sınırından gezi maliyeti düşüldükten sonra otele kalan para.
     # Dönüş: (seçilen otel, açıklama)  açıklama ekranda neden bu otelin seçildiğini anlatır.
-    affordable = [h for h in hotels if h["total_price_try"] <= money_left + 1e-6]
-    if not affordable:
+    if not any(h["total_price_try"] <= money_left + 1e-6 for h in hotels):
         return None, {}
-    cheapest = min(h["total_price_try"] for h in affordable)
-    richness = max(0.0, min(1.0, 1 - cheapest / money_left)) if money_left > 0 else 0.0
-    dist = {h["hotel_id"]: (average_distance_km(h, points) or 0.0) for h in affordable}
-    nearest = min(dist.values())
-    allowed = MAX_EXTRA_KM * richness
+    groups = price_groups(hotels)
+    g = pick_group(groups, money_left)
+    candidates = [h for h in groups[g] if h["total_price_try"] <= money_left + 1e-6]
+    # Seçilen grupta sığan otel yoksa (yalnızca en ucuz grupta olabilir) bir alt gruba inilir
+    while not candidates and g > 0:
+        g -= 1
+        candidates = [h for h in groups[g] if h["total_price_try"] <= money_left + 1e-6]
 
-    def score(h):
-        extra = dist[h["hotel_id"]] - nearest
-        return (QUALITY_WEIGHT * richness * hotel_quality(h)
-                - extra / DISTANCE_REF_KM
-                - PRICE_WEIGHT * h["total_price_try"] / money_left)
+    if points:
+        dist = {h["hotel_id"]: average_distance_km(h, points) for h in candidates}
+        nearest = min(dist.values())
+        near = [h for h in candidates
+                if dist[h["hotel_id"]] - nearest <= config.HOTEL_NEAR_SLACK_KM + 1e-9]
+        best = max(near, key=lambda h: (round(adjusted_rating(h), 6), -dist[h["hotel_id"]],
+                                        -h["total_price_try"], h["hotel_id"]))
+        extra = round(dist[best["hotel_id"]] - nearest, 2)
+    else:
+        # Planda durak yoksa (ör. çok kısa ziyaret) gruptaki en ucuz otel seçilir
+        best = min(candidates, key=lambda h: (h["total_price_try"], h["hotel_id"]))
+        extra = 0.0
 
-    candidates = [h for h in affordable if dist[h["hotel_id"]] - nearest <= allowed + 1e-9]
-    best = max(candidates, key=lambda h: (round(score(h), 9), -h["total_price_try"], h["hotel_id"]))
-    extra = round(dist[best["hotel_id"]] - nearest, 2)
     info = {
-        "reason": "quality" if extra > 0.05 else "nearest",
-        "richness": round(richness, 2),
+        "reason": "rating" if extra > 0.05 else "nearest",
+        "group": g + 1,
+        "group_count": len(groups),
+        "group_name": group_name(g, len(groups)),
+        "group_median_try": round(median_price(groups[g]), 2),
+        "target_try": round(money_left * config.HOTEL_GROUP_SHARE, 2),
         "extra_km": extra,
         "adjusted_rating": round(adjusted_rating(best), 2),
-        "candidates": len(affordable),
+        "candidates": len(candidates),
+        "hotel_count": len(hotels),
     }
     return best, info
 

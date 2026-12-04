@@ -27,15 +27,14 @@ dosyasını `secrets.toml` olarak kopyalayıp anahtarları girin (ya da ortam de
 | `WHOLIDAY_SURVEY_URL` | Kullanıcı testi anketi bağlantısı | Buton gösterilmez |
 
 **İlk gün yapılacak doğrulama (B1):** anahtarı tanımladıktan sonra
-`python -m data.hotels --check` komutu tek bir arama yapar ve otellerin koordinat ve TL
-fiyatıyla gelip gelmediğini gösterir (koordinatı ya da fiyatı olmayan oteller zaten elenir).
+`python -m data.hotels --check` komutu ilk ilçe sorgusuyla tek bir arama yapar ve otellerin koordinat ve TL fiyatıyla gelip gelmediğini gösterir (koordinatı ya da fiyatı olmayan oteller zaten elenir). `--all` tüm ilçeleri (6 arama), `--property` tek otel fiyatı aramasını da (1 arama daha) dener.
 
 ## Komutlar
 
 ```bash
 python -m pytest tests -q                              # 112 birim testi (internet gerekmez)
 python -m tests.scenarios                              # senaryo testi (B7), demo otellerle
-python -m tests.scenarios --live                       # gerçek SerpApi ile (~60 arama harcar)
+python -m tests.scenarios --live                       # gerçek SerpApi ile (plan başına 6, esnekse +6 arama)
 python -m planner.build_plan --budget 5000             # otelsiz örnek gezi planı (konsolda)
 python -m data.setup_city istanbul --recompute         # süre matrisini OSRM ile yeniden hesapla
 python -m llm.node_scoring data/istanbul/nodes.csv --out puan_onerileri.csv   # C4 (~92 arama)
@@ -63,7 +62,7 @@ wholiday/
 │   ├── node_loader.py      A2  düğüm CSV'sini doğrulama ve yükleme
 │   ├── travel_matrix.py    A3  süre matrisleri (OSRM + Boğaz farkındalıklı tahmin)
 │   ├── setup_city.py       A   bir şehri tek komutla kurma
-│   ├── hotels.py           B1  SerpApi ve demo otel sağlayıcıları
+│   ├── hotels.py           B1  SerpApi (6 ilçe araması, tek otel fiyatı) ve demo sağlayıcı
 │   ├── hotel_cache.py      B2  60 dk önbellek, hata durumunda son liste, paralel arama
 │   ├── price_check.py      C6  son fiyatı kontrol et
 │   └── istanbul/           İstanbul verisi + SOURCES.md (hangi değer doğrulandı)
@@ -72,7 +71,7 @@ wholiday/
 │   ├── build_plan.py       A5–A6 sezgisel gezi planı, "bu yeri çıkar"
 │   ├── transport.py        B4  yürüme / toplu taşıma / taksi seçimi
 │   ├── budget.py           B3  plan sınırı, en az bütçe, serbest para
-│   ├── hotel_selection.py  B5  rota odaklı otel seçimi
+│   ├── hotel_selection.py  B5  fiyat grubu (otel sınıfı) + rota odaklı otel seçimi
 │   ├── create_plan.py      B5  ana akış
 │   ├── deals.py            B6  Fırsat Asistanı
 │   └── validation.py       C7  plan doğrulayıcı
@@ -94,9 +93,11 @@ wholiday/
 | Tek toplam sınır, %15 güvenlik payı, serbest para | `planner/budget.py`, `create_plan.py` |
 | Önce en ucuz otel güvenceye alınır; "en az X TL gerekiyor" | `create_plan.py` adım 3–4 |
 | Önce gezi planı, sonra rotaya en yakın otel | `create_plan.py` adım 5–7, `hotel_selection.py` |
-| Fırsat: ±3 gün, paralel, ≥%10, sadece esnekse, "yaklaşık", baştan kurulur | `planner/deals.py`, `shift_inputs` |
+| Otel listesi 6 ilçe aramasıyla (Kadıköy, Üsküdar, Beşiktaş, Şişli, Fatih, Beyoğlu), tekilleştirilir | `data/hotels.py`, `data/istanbul/city_settings.csv` (`hotel_query`) |
+| Oteller fiyata göre 5 gruba bölünür; ortancası otele kalan paranın %70'ine sığan en üst grup seçilir, grup içinde rotaya en yakın (0,5 km içinde puanı yüksek) otel | `planner/hotel_selection.py`, `config.py` |
+| Fırsat: ±3 gün, paralel, ≥%10, sadece esnekse, "yaklaşık", baştan kurulur; seçilen otelin kendi fiyatı sorulur (property_token) | `planner/deals.py`, `data/hotel_cache.py` (`get_hotel_prices`), `shift_inputs` |
 | 60 dk önbellek, "x dk önce güncellendi", hata olursa son liste | `data/hotel_cache.py` |
-| Son fiyat kontrolü, %5 uyarısı, kayıt | `data/price_check.py` |
+| Son fiyat kontrolü (tek otel araması), %5 uyarısı, kayıt | `data/price_check.py` |
 | Tek plan + "bu yeri çıkar" | `build_plan.py` (`exclude`), `app.py` |
 | Yorumlar yalnızca Google, 2 yıl kuralı, kaynak ve tarih gösterilir | `llm/review_summary.py` |
 | Düğüm puanları LLM önerisi, veritabanına doğrudan yazılmaz | `llm/node_scoring.py` |
@@ -121,6 +122,12 @@ wholiday/
 | Fırsat önerisi: yeni varış/ayrılış, tasarruf, yaklaşık | `new_arrival`, `new_departure`, `savings_try`, `savings_percent`, `approximate` |
 
 ## Bilinen sınırlar
+
+- **SerpApi kotası:** plan başına otel listesi 6 + Fırsat Asistanı 6 + yorum 1 = **13 arama**
+  (ücretsiz plan ayda 250, saatte 50). Aynı arama 60 dk içinde önbellekten gelir; geliştirirken
+  demo otelleri kullanın.
+- **Önce gezi planı kurulduğu için** gezi bütçeyi bol harcarsa otele kalan para azalır ve daha
+  düşük bir otel sınıfı seçilir (bağlamdaki "önce plan, sonra otel" kararının sonucu).
 
 - **Süre matrisi şu an tahmini.** Kod internetsiz bir ortamda yazıldı; OSRM'ye ulaşılamadı.
   İnternetli bir bilgisayarda `python -m data.setup_city istanbul --recompute` çalıştırılıp

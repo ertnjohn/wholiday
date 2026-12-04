@@ -71,6 +71,23 @@ class FakeHotelProvider:
                         "rating": 4.2, "review_count": 100})
         return out
 
+    def property_price(self, hotel_id, check_in, check_out, people):
+        # Tek otelin fiyatı (Fırsat Asistanı, son fiyat kontrolü); listeyle aynı kurallar
+        from data.hotels import HotelSourceError
+        with self._lock:
+            self.calls += 1
+        if self.fail:
+            raise HotelSourceError("sahte hata")
+        row = next((h for h in self.hotels if h[0] == hotel_id), None)
+        if row is None or (hotel_id, check_in) in self.missing:
+            return None
+        hid, name, lat, lon, nightly = row
+        n = self.price_fn(hid, check_in) if self.price_fn else nightly
+        nights = (check_out - check_in).days
+        return {"hotel_id": hid, "name": name, "lat": lat, "lon": lon,
+                "nightly_price_try": n, "total_price_try": n * nights * people,
+                "rating": 4.2, "review_count": 100}
+
     def reviews(self, hotel_id):
         from data.hotels import HotelSourceError
         if self.fail:

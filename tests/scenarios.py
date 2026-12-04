@@ -11,7 +11,7 @@
 #
 # Kullanım:
 #     python -m tests.scenarios                         # demo otel verisiyle (kota harcamaz)
-#     python -m tests.scenarios --live                  # gerçek SerpApi ile (~60 arama)
+#     python -m tests.scenarios --live                  # gerçek SerpApi ile (plan başına 6, esnekse +6 arama)
 #     python -m tests.scenarios --out senaryo_sonuc.csv
 #
 # Senaryolar EM ile birlikte gözden geçirilmelidir (SCENARIOS listesi).

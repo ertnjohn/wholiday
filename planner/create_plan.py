@@ -8,8 +8,9 @@
 #   3. Otel listesi çekilir (60 dk önbellek kuralıyla).
 #   4. En ucuz otelin parası güvenceye alınır; hiçbir otel sığmıyorsa "en az X TL gerekiyor".
 #   5–6. Kalan parayla gezi planı kurulur (A'nın build_plan'ı).
-#   7. Kalan parayla otel seçilir: para sıkışıksa plandaki yerlere ortalama uzaklığı en az
-#      olan, para bol kaldıkça puanı daha yüksek ama biraz daha uzak olan (hotel_selection.py);
+#   7. Kalan parayla otel seçilir (hotel_selection.py): oteller fiyata göre 5 gruba bölünür,
+#      kalan paraya göre bir grup (otel sınıfı) seçilir, grubun içinden plandaki yerlere
+#      ortalama uzaklığı en az olan (yakın olanlar arasında puanı yüksek olan) alınır;
 #      para hiçbir otele yetmezse plandan en düşük puanlı düğüm çıkarılıp tekrar denenir.
 #      Sonra plan, otel her günün başlangıç ve bitiş noktası olacak şekilde yeniden kurulur
 #      (otelden çıkış ve otele dönüş yolları plana ve bütçeye dahil olur).

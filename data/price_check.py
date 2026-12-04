@@ -2,8 +2,8 @@
 #
 #     check_latest_price(conn, plan) -> {found, old_price_try, new_price_try, diff_percent, warning}
 #
-# Seçilen otelin fiyatını ÖNBELLEĞİ ATLAYARAK yeniden çeker (B'nin get_hotels'i,
-# use_cache=False), eski ve yeni fiyatı price_check tablosuna kaydeder ve fark
+# Seçilen otelin fiyatını ÖNBELLEĞİ ATLAYARAK, otelin kimliğiyle yeniden çeker
+# (sağlayıcının property_price'ı, 1 arama), eski ve yeni fiyatı price_check tablosuna kaydeder ve fark
 # %5'i aşarsa uyarı verir. Test sonunda bu kayıtlardan ortalama sapma (T6) hesaplanır.
 from __future__ import annotations
 
@@ -11,8 +11,7 @@ import sqlite3
 from datetime import datetime
 
 import config
-from data.hotel_cache import get_hotels
-from data.hotels import HotelSourceError
+from data.hotels import HotelSourceError, get_provider
 
 
 def check_latest_price(conn: sqlite3.Connection, plan: dict, *, provider=None,
@@ -22,13 +21,10 @@ def check_latest_price(conn: sqlite3.Connection, plan: dict, *, provider=None,
     check_out = datetime.fromisoformat(inp["departure"]).date()
     now = now or datetime.now()
     try:
-        result = get_hotels(conn, inp["city"], check_in, check_out, inp["people"],
-                            use_cache=False, provider=provider, now=now)
+        fresh = (provider or get_provider()).property_price(hotel["hotel_id"], check_in,
+                                                            check_out, inp["people"])
     except HotelSourceError:
         return {"found": False, "error": "Otel kaynağına şu an ulaşılamıyor."}
-    if result.stale:
-        return {"found": False, "error": "Otel kaynağına şu an ulaşılamıyor."}
-    fresh = next((h for h in result.hotels if h["hotel_id"] == hotel["hotel_id"]), None)
     if fresh is None:
         return {"found": False, "error": "Bu otel bu tarihler için artık listelenmiyor."}
     old, new = hotel["total_price_try"], fresh["total_price_try"]

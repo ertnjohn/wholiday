@@ -84,6 +84,44 @@ def get_hotels(conn: sqlite3.Connection, city: str, check_in: date, check_out: d
                        provider.name, False, False)
 
 
+def get_hotel_prices(conn: sqlite3.Connection, city: str, hotel_id: str,
+                     date_pairs: list[tuple[date, date]], people: int = 1, provider=None,
+                     now: datetime | None = None, use_cache: bool = True,
+                     max_workers: int = 6) -> dict:
+    # Tek bir otelin birden çok tarih aralığındaki fiyatı, PARALEL (Fırsat Asistanı, madde 25).
+    # Otel kimliğiyle sorulduğu için otel her tarihte bulunur (genel listede çıkmasına gerek yok).
+    # Aynı 60 dk önbellek kuralı geçerlidir; "fiyat yok" sonucu da saklanır.
+    # Dönüş: {(check_in, check_out): otel sözlüğü | None}   None = o tarihte fiyat yok / ulaşılamadı
+    provider = provider or get_provider()
+    now = now or datetime.now()
+    results, misses = {}, []
+    for pair in date_pairs:
+        key = search_key(city, *pair, people, provider.name) + f"|property:{hotel_id}"
+        cached = _load_cached(conn, key)
+        if use_cache and cached and _is_fresh(cached[1], now):
+            results[pair] = cached[0][0] if cached[0] else None
+        else:
+            misses.append((pair, key, cached))
+
+    def fetch(pair):
+        try:
+            return True, provider.property_price(hotel_id, pair[0], pair[1], people)
+        except HotelSourceError:
+            return False, None
+
+    if misses:
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            fetched = list(pool.map(fetch, [p for p, _, _ in misses]))
+        for (pair, key, cached), (ok, hotel) in zip(misses, fetched):
+            if ok:
+                _store(conn, key, [hotel] if hotel else [], now)
+                results[pair] = hotel
+            else:
+                # Kaynak hata verdi: varsa son kayıtlı fiyat, yoksa "bilinmiyor"
+                results[pair] = cached[0][0] if cached and cached[0] else None
+    return results
+
+
 def get_hotels_many(conn: sqlite3.Connection, city: str, date_pairs: list[tuple[date, date]],
                     people: int = 1, provider=None, now: datetime | None = None,
                     max_workers: int = 6) -> dict:

@@ -6,3 +6,9 @@ wholiday.db
 .streamlit/secrets.toml
 senaryo_sonuclari.csv
 plan_logs.csv
+
+# Windows indirme etiketleri (WSL'de ayrı dosya olarak görünür)
+*:Zone.Identifier
+
+# Proje bağlam dosyaları (depoya konmaz)
+Wholiday_Proje_Baglami*.md

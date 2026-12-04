@@ -15,6 +15,11 @@ DEAL_SHIFT_DAYS = 3           # tatil ±3 gün kaydırılarak bakılır (madde 4
 DEAL_MIN_SAVING = 0.10        # en az %10 ucuzsa öneri gösterilir (madde 4)
 MAX_REMOVE_ITERATIONS = 10    # otele para yetmezse en fazla kaç düğüm çıkarılır (B5)
 
+# ---- Otel sınıfı (fiyat grubu) seçimi (B5) ----
+HOTEL_PRICE_GROUPS = 5        # otel listesi fiyata göre kaç eşit gruba bölünür
+HOTEL_GROUP_SHARE = 0.70      # ortanca fiyatı "otele kalan para x bu oran"ı geçmeyen en üst grup seçilir
+HOTEL_NEAR_SLACK_KM = 0.5     # grup içinde en yakın otelden bu kadar uzak olanlar puanla yarışır
+
 # ---- Veri tazeliği ----
 HOTEL_CACHE_MINUTES = 60      # otel listesi 60 dk saklanır (T5)
 PRICE_WARN_PERCENT = 5.0      # son fiyat farkı %5'i aşarsa uyarı (T6)
