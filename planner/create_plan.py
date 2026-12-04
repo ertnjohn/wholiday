@@ -8,7 +8,8 @@
 #   3. Otel listesi çekilir (60 dk önbellek kuralıyla).
 #   4. En ucuz otelin parası güvenceye alınır; hiçbir otel sığmıyorsa "en az X TL gerekiyor".
 #   5–6. Kalan parayla gezi planı kurulur (A'nın build_plan'ı).
-#   7. Kalan parayla plandaki yerlere ortalama uzaklığı en az olan otel seçilir;
+#   7. Kalan parayla otel seçilir: para sıkışıksa plandaki yerlere ortalama uzaklığı en az
+#      olan, para bol kaldıkça puanı daha yüksek ama biraz daha uzak olan (hotel_selection.py);
 #      para hiçbir otele yetmezse plandan en düşük puanlı düğüm çıkarılıp tekrar denenir.
 #      Sonra plan, otel her günün başlangıç ve bitiş noktası olacak şekilde yeniden kurulur
 #      (otelden çıkış ve otele dönüş yolları plana ve bütçeye dahil olur).
@@ -30,7 +31,7 @@ from logs.plan_log import save_plan
 from planner.budget import free_money, minimum_budget, plan_limit
 from planner.build_plan import (CityData, build_plan, hotel_base, load_city_data,
                                  lowest_scoring_stop)
-from planner.hotel_selection import average_distance_km, select_hotel, stop_points
+from planner.hotel_selection import average_distance_km, choose_hotel, stop_points
 from planner.scoring import normalize_profile
 
 MAX_PEOPLE = 10
@@ -138,14 +139,14 @@ def create_plan(conn: sqlite3.Connection, inputs: dict, exclude=(), *, provider=
     #    böylece otelden çıkış ve otele dönüş yolları saate ve bütçeye dahil olur.
     excluded = set(exclude)
     removed: list[str] = []
-    hotel, first = None, None
+    hotel, first, hotel_choice = None, None, {}
     for _ in range(config.MAX_REMOVE_ITERATIONS + 1):
         first = build_plan(inp["profile"], limit - reserve, arrival, departure,
                            excluded | set(removed), data=city_data, people=inp["people"])
         if nights == 0:
             break
-        hotel = select_hotel(hotels, limit - first["cost"]["total_try"],
-                             stop_points(first, nodes_by_id))
+        hotel, hotel_choice = choose_hotel(hotels, limit - first["cost"]["total_try"],
+                                           stop_points(first, nodes_by_id))
         if hotel is not None:
             break
         drop = lowest_scoring_stop(first)
@@ -209,6 +210,7 @@ def create_plan(conn: sqlite3.Connection, inputs: dict, exclude=(), *, provider=
         "days": trip["days"],
         "hotel": ({**hotel, "fetched_at": hotel_result.fetched_at.isoformat(timespec="seconds")}
                   if hotel else None),
+        "hotel_choice": hotel_choice,
         "hotel_data": ({"source": hotel_result.source, "from_cache": hotel_result.from_cache,
                         "stale": hotel_result.stale,
                         "fetched_at": hotel_result.fetched_at.isoformat(timespec="seconds"),

@@ -244,8 +244,13 @@ def hotel_panel(plan: dict) -> None:
             st.caption(f"⭐ {str(hotel['rating']).replace('.', ',')}{reviews}")
         st.markdown(f"{try_amount(hotel['total_price_try'])} toplam · "
                     f"{try_amount(hotel['nightly_price_try'])} / gece")
-        st.caption(f"Fiyat {minutes_ago_text(hotel['fetched_at'])} · "
-                   "Plandaki yerlere en yakın uygun otel seçildi")
+        choice = plan.get("hotel_choice") or {}
+        if choice.get("reason") == "quality":
+            why = (f"Bütçen elverdiği için puanı daha yüksek bir otel seçildi; rotaya en yakın "
+                   f"seçenekten ortalama {str(choice['extra_km']).replace('.', ',')} km uzakta")
+        else:
+            why = "Plandaki yerlere en yakın uygun otel seçildi"
+        st.caption(f"Fiyat {minutes_ago_text(hotel['fetched_at'])} · {why}")
         st.button("Son fiyatı kontrol et", on_click=on_check_price)
         result = st.session_state.get("price_check")
         if result:
