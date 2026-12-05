@@ -5,13 +5,12 @@
 #   T2  bütçeyi (plan sınırını) aşan plan sayısı -> 0 olmalı
 #   T7  seçilen otelin plandaki yerlere ortalama uzaklığı, kalan paraya sığan en ucuz
 #       otele göre ne kadar az (hedef >= %20)
-#   Fırsat Asistanı'nın tasarruf bulduğu esnek senaryo oranı
 #   "En az X TL gerekiyor" mesajının doğruluğu (X ile plan kuruluyor, X - 10 ile kurulmuyor)
 #   T1  plan üretim süresi (ölçülür ve raporlanır)
 #
 # Kullanım:
 #     python -m tests.scenarios                         # demo otel verisiyle (kota harcamaz)
-#     python -m tests.scenarios --live                  # gerçek SerpApi ile (plan başına 6, esnekse +6 arama)
+#     python -m tests.scenarios --live                  # gerçek SerpApi ile (plan başına 6 arama)
 #     python -m tests.scenarios --out senaryo_sonuc.csv
 #
 # Senaryolar EM ile birlikte gözden geçirilmelidir (SCENARIOS listesi).
@@ -21,7 +20,7 @@ import argparse
 import csv
 import sys
 import tempfile
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,7 +31,6 @@ from data.hotels import DemoProvider, get_provider  # noqa: E402
 from data.setup_city import setup_city  # noqa: E402
 from planner.build_plan import load_city_data  # noqa: E402
 from planner.create_plan import create_plan  # noqa: E402
-from planner.deals import find_deal  # noqa: E402
 from planner.validation import validate_plan  # noqa: E402
 
 BALANCED = [3, 4, 2, 3, 3]
@@ -48,15 +46,15 @@ def _weekday_after(start: date, weekday: int) -> date:
 
 
 def build_scenarios(base: date) -> list[dict]:
-    # base: senaryoların başlangıç tarihi (Fırsat Asistanı ±3 gün baksın diye ileri bir tarih)
+    # base: senaryoların başlangıç tarihi (ileri bir tarih)
     fri, mon = _weekday_after(base, 4), _weekday_after(base, 0)
 
-    def s(name, day, nights, budget, profile=BALANCED, people=1, flexible=False,
+    def s(name, day, nights, budget, profile=BALANCED, people=1,
           arrive="10:00", leave="18:00", expect="ok"):
         return {"name": name, "expect": expect, "inputs": {
             "profile": profile, "budget_try": budget, "city": "istanbul",
             "arrival": f"{day}T{arrive}", "departure": f"{day + timedelta(days=nights)}T{leave}",
-            "people": people, "flexible": flexible}}
+            "people": people}}
 
     return [
         s("Orta bütçe, hafta sonu 3 gün", fri, 2, 15000),
@@ -65,8 +63,8 @@ def build_scenarios(base: date) -> list[dict]:
         s("Pazartesi (müzelerin çoğu kapalı)", mon, 1, 8000, profile=HISTORY),
         s("Yüksek bütçe, 4 gün", fri, 3, 60000),
         s("Günübirlik (otelsiz)", mon + timedelta(days=1), 0, 1500, arrive="09:00", leave="21:00"),
-        s("Esnek tarih, orta bütçe", fri, 2, 15000, flexible=True),
-        s("Esnek tarih, sıkışık bütçe", mon, 2, 9000, flexible=True),
+        s("Hafta içi, orta bütçe", mon, 2, 15000),
+        s("Hafta içi, sıkışık bütçe", mon, 2, 9000),
         s("3 kişi", fri, 2, 30000, people=3),
         s("Doğa sever", fri, 2, 12000, profile=NATURE),
         s("Gece varış", fri, 2, 12000, arrive="23:00"),
@@ -75,8 +73,8 @@ def build_scenarios(base: date) -> list[dict]:
 
 FIELDS = ["scenario", "expected", "status", "ok_as_expected", "budget_try", "plan_limit_try",
           "total_try", "free_money_try", "over_limit", "validation_errors", "stop_count",
-          "hotel", "hotel_km", "cheapest_km", "t7_reduction_percent", "deal_found",
-          "deal_saving_percent", "min_budget_try", "min_budget_correct", "duration_sec"]
+          "hotel", "hotel_km", "cheapest_km", "t7_reduction_percent",
+          "min_budget_try", "min_budget_correct", "duration_sec"]
 
 
 def run(conn, data, provider, today: date) -> list[dict]:
@@ -103,10 +101,6 @@ def run(conn, data, provider, today: date) -> list[dict]:
                 if m["hotel_avg_distance_km"] is not None and m["cheapest_avg_distance_km"]:
                     r["t7_reduction_percent"] = round(
                         100 * (1 - m["hotel_avg_distance_km"] / m["cheapest_avg_distance_km"]), 1)
-            if sc["inputs"]["flexible"]:
-                deal = find_deal(conn, plan, provider=provider, today=today)
-                r["deal_found"] = deal is not None
-                r["deal_saving_percent"] = deal["savings_percent"] if deal else ""
         if plan["status"] == "insufficient_budget":
             need = plan["min_budget_try"]
             r["min_budget_try"] = need
@@ -122,7 +116,6 @@ def run(conn, data, provider, today: date) -> list[dict]:
 def summary(rows: list[dict]) -> list[str]:
     ok = [r for r in rows if r["status"] == "ok"]
     t7 = [r["t7_reduction_percent"] for r in ok if r["t7_reduction_percent"] != ""]
-    flex = [r for r in ok if r["deal_found"] != ""]
     mins = [r for r in rows if r["min_budget_correct"] != ""]
     durations = [r["duration_sec"] for r in rows if r["duration_sec"] != ""]
     lines = [
@@ -133,8 +126,6 @@ def summary(rows: list[dict]) -> list[str]:
     if t7:
         lines.append(f"T7 — otel–gezi uzaklığında ortalama azalma: %{sum(t7) / len(t7):.1f} "
                      f"(hedef ≥ %20; {sum(1 for x in t7 if x >= 20)}/{len(t7)} senaryo hedefte)")
-    if flex:
-        lines.append(f"Fırsat Asistanı tasarruf buldu: {sum(bool(r['deal_found']) for r in flex)}/{len(flex)} esnek senaryo")
     if mins:
         lines.append(f"'En az X TL' mesajı doğru: {sum(bool(r['min_budget_correct']) for r in mins)}/{len(mins)}")
     if durations:

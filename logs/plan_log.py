@@ -39,7 +39,7 @@ def export_csv(conn: sqlite3.Connection, path: str) -> int:
     # Her plan bir satır: özet sütunlar + tam JSON
     rows = conn.execute("SELECT * FROM plan_log ORDER BY created_at").fetchall()
     fields = ["plan_id", "created_at", "duration_sec", "city", "arrival", "departure", "people",
-              "flexible", *PROFILE_KEYS, "budget_try", "total_try", "stop_count",
+              *PROFILE_KEYS, "budget_try", "total_try", "stop_count",
               "inputs_json", "plan_json"]
     # utf-8-sig: Excel Türkçe karakterleri doğru göstersin diye BOM eklenir
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
@@ -54,7 +54,7 @@ def export_csv(conn: sqlite3.Connection, path: str) -> int:
                 "plan_id": r["plan_id"], "created_at": r["created_at"],
                 "duration_sec": r["duration_sec"], "city": inp.get("city"),
                 "arrival": inp.get("arrival"), "departure": inp.get("departure"),
-                "people": inp.get("people"), "flexible": inp.get("flexible"),
+                "people": inp.get("people"),
                 **{k: profile.get(k) for k in PROFILE_KEYS},
                 "budget_try": r["budget_try"], "total_try": r["total_try"],
                 "stop_count": sum(len(d["stops"]) for d in plan.get("days", [])),

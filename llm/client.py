@@ -48,6 +48,14 @@ class LLMClient:
             with urllib.request.urlopen(req, timeout=self.timeout,
                                         context=config.ssl_context()) as resp:
                 payload = json.load(resp)
+        except urllib.error.HTTPError as ex:
+            # Anthropic hata ayrıntısını yanıt gövdesinde verir: {"error": {"type", "message"}}
+            try:
+                err = json.loads(ex.read().decode("utf-8")).get("error") or {}
+                detail = err.get("message") or err.get("type") or str(ex)
+            except (ValueError, OSError):
+                detail = str(ex)
+            raise LLMUnavailable(f"HTTP {ex.code}: {detail}") from ex
         except (urllib.error.URLError, OSError, ValueError) as ex:
             raise LLMUnavailable(f"Dil modeline ulaşılamadı: {ex}") from ex
         parts = [c.get("text", "") for c in payload.get("content", []) if c.get("type") == "text"]

@@ -9,6 +9,8 @@
 # * Dil modeli 2–3 cümlelik Türkçe özet yazar. Anahtar yoksa ya da servis hata verirse
 #   dil modeli kullanmayan basit bir özet gösterilir (used_llm=False).
 # * Özet otel kimliğiyle saklanır; bir hafta içinde tekrar istenirse yeniden çekilmez.
+#   Dil modeli kullanılamadığında yazılan basit özet ise bir sonraki istekte yeniden denenir;
+#   hatanın nedeni sonuçta 'llm_error' olarak döner ve ekranda gösterilir.
 from __future__ import annotations
 
 import re
@@ -122,6 +124,10 @@ def _load_cached(conn: sqlite3.Connection, hotel_id: str, now: datetime) -> dict
         return None
     d = dict(r)
     d["used_llm"] = bool(d["used_llm"])
+    if not d["used_llm"] and d["review_count"] > 0:
+        # Dil modeli olmadan yazılmış özet saklanmış olsa da kullanılmaz: dil modeli
+        # yeniden denenir (anahtar sonradan eklendiyse ya da geçici bir hata olduysa)
+        return None
     return d
 
 
@@ -161,7 +167,8 @@ def summarize_reviews(conn: sqlite3.Connection, hotel_id: str, hotel_name: str =
             result["summary"] = trim_to_sentence(llm.complete(
                 build_prompt(hotel_name or "Otel", reviews), system=SYSTEM_PROMPT, max_tokens=700))
             result["used_llm"] = True
-        except LLMUnavailable:
+        except LLMUnavailable as ex:
+            result["llm_error"] = str(ex)
             result["summary"] = fallback_summary(reviews)
     _store(conn, result, now)
     return result

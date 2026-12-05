@@ -9,10 +9,8 @@ import os
 import ssl
 from functools import lru_cache
 
-# ---- Bütçe ve Fırsat Asistanı kararları ----
+# ---- Bütçe kararları ----
 SAFETY_MARGIN = 0.15          # bütçenin %15'i güvenlik payı (madde 9)
-DEAL_SHIFT_DAYS = 3           # tatil ±3 gün kaydırılarak bakılır (madde 4)
-DEAL_MIN_SAVING = 0.10        # en az %10 ucuzsa öneri gösterilir (madde 4)
 MAX_REMOVE_ITERATIONS = 10    # otele para yetmezse en fazla kaç düğüm çıkarılır (B5)
 
 # ---- Otel sınıfı (fiyat grubu) seçimi (B5) ----

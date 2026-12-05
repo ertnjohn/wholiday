@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from app.formatting import (date_range, deal_text, minutes_ago_text, price_check_text,
+from app.formatting import (minutes_ago_text, price_check_text,
                             short_date, try_amount)
 from data.price_check import average_deviation, check_latest_price
 from llm.node_scoring import parse_scores, score_nodes
@@ -23,7 +23,7 @@ def _plan(conn, data, provider=None, **over):
     d = next_weekday(4)
     inp = {"profile": [2, 5, 2, 3, 3], "budget_try": 15000, "city": "istanbul",
            "arrival": f"{d}T10:00", "departure": f"{d + timedelta(days=2)}T18:00",
-           "people": 1, "flexible": False, **over}
+           "people": 1, **over}
     return create_plan(conn, inp, provider=provider or FakeHotelProvider(), city_data=data, log=False)
 
 
@@ -163,13 +163,8 @@ def test_price_check_warns_over_5_percent(fresh_db):
 def test_formatting():
     assert try_amount(12345.6) == "12.346 TL"
     assert short_date("2026-12-11") == "11 Ara Cuma"
-    assert date_range("2026-12-08T10:00", "2026-12-10T18:00") == "8-10 Aralık"
-    assert date_range("2026-11-30T10:00", "2026-12-02T18:00") == "30 Kasım-2 Aralık"
     now = datetime(2026, 11, 30, 12, 0)
     assert minutes_ago_text("2026-11-30T11:45:00", now) == "15 dk önce güncellendi"
-    text = deal_text({"new_arrival": "2026-12-08T10:00", "new_departure": "2026-12-10T18:00",
-                      "savings_try": 1412.3, "savings_percent": 19.1})
-    assert "8-10 Aralık" in text and "yaklaşık 1.400 TL" in text
     level, msg = price_check_text({"found": True, "old_price_try": 1000, "new_price_try": 1080,
                                    "diff_percent": 8.0, "warning": True})
     assert level == "warning" and "arttı" in msg
@@ -195,7 +190,7 @@ def app_module(fresh_db, monkeypatch, tmp_path):
 
 def test_app_end_to_end(app_module):
     app, st = app_module
-    st.session_state.update({"flexible": True, "budget": 20000,
+    st.session_state.update({"budget": 20000,
                              "arrival_date": next_weekday(4), "city": "istanbul"})
     st.session_state["departure_date"] = st.session_state["arrival_date"] + timedelta(days=2)
     app.main()
@@ -211,21 +206,24 @@ def test_app_end_to_end(app_module):
     assert any(c.startswith("🏨 Otelden çıkış") for c in captions)
     assert any(c.startswith("🏨 Otele dönüş") for c in captions)
 
-    # "Bu yeri çıkar" geri çağrısı
+    # "Bu yeri çıkar" geri çağrısı: yerine alternatif konur, otel değişmez, ekranda not çıkar
     target = plan["days"][0]["stops"][0]["node_id"]
     app.on_remove_stop(target)
     new_plan = st.session_state["plan"]
     assert target not in {s["node_id"] for d in new_plan["days"] for s in d["stops"]}
+    assert st.session_state["excluded"] == [target]
+    if not new_plan["change"]["rebuilt"]:
+        assert new_plan["hotel"]["hotel_id"] == plan["hotel"]["hotel_id"]
+    st.calls.clear()
+    app.main()
+    assert any(k == "info" and "çıkarıldı" in (v or "") for k, v in st.calls) \
+        or new_plan["change"]["rebuilt"]
+    st.session_state["plan"] = plan                                  # aşağıdaki adımlar için
 
     # "Son fiyatı kontrol et" geri çağrısı (demo kaynak aynı fiyatı verir)
     app.on_check_price()
     assert st.session_state["price_check"]["found"]
 
-    # Fırsat önerisi varsa "Bu tarihi seç"
-    deal = st.session_state["deals"].get(plan["plan_id"])
-    if deal:
-        app.on_accept_deal(deal["shift_days"])
-        assert st.session_state["plan"]["inputs"]["arrival"] == deal["new_arrival"]
 
 
 def test_app_shows_min_budget(app_module):
@@ -312,3 +310,95 @@ def test_day_map_points_and_tooltip(fresh_db):
     assert first["name"] == day["stops"][0]["name"]
     assert day["stops"][0]["start_time"] in first["info"]
     assert m["path"][0] == m["path"][-1] == [plan["hotel"]["lon"], plan["hotel"]["lat"]]
+
+
+# ---------------- "Bu yeri çıkar": yerine alternatif, planın geri kalanı aynı ----------------
+
+def _stops(day):
+    return [s["node_id"] for s in day["stops"]]
+
+
+def _check_swap(plan, new, data, target):
+    assert validate_plan(new, data) == []
+    assert target not in {s["node_id"] for d in new["days"] for s in d["stops"]}
+    assert target in new["excluded"]
+    assert new["hotel"] == plan["hotel"]
+    ch = new["change"]
+    assert not ch["rebuilt"]
+    for od, nd in zip(plan["days"], new["days"]):
+        if od["date"] != ch["date"]:
+            assert od == nd                                # diğer günler hiç değişmez
+        elif not ch["day_rebuilt"]:
+            # o günün diğer durakları yerinde kalır (saatleri en fazla ileri kayar)
+            rest_old = [x for x in _stops(od) if x != target]
+            rest_new = [x for x in _stops(nd) if ch["added"] is None or
+                        x != next(s["node_id"] for s in nd["stops"] if s["name"] == ch["added"])]
+            assert rest_old == rest_new
+            for so in od["stops"]:
+                sn = next((s for s in nd["stops"] if s["node_id"] == so["node_id"]), None)
+                if sn and so["node_id"] != target:
+                    assert sn["start_time"] >= so["start_time"]
+
+
+@pytest.mark.parametrize("kind", ["meal", "sight"])
+def test_remove_stop_puts_alternative(fresh_db, kind):
+    from planner.create_plan import remove_stop
+    conn, data = fresh_db
+    plan = _plan(conn, data, budget_try=25000)
+    swapped = 0
+    for day in plan["days"]:
+        for s in day["stops"]:
+            if s["kind"] != kind:
+                continue
+            new = remove_stop(conn, plan, s["node_id"], provider=FakeHotelProvider(),
+                              city_data=data, log=False)
+            if new["change"]["rebuilt"]:
+                continue
+            _check_swap(plan, new, data, s["node_id"])
+            if new["change"]["added"]:
+                swapped += 1
+                added = next(x for d in new["days"] for x in d["stops"]
+                             if x["name"] == new["change"]["added"])
+                assert added["kind"] == kind and added["meal"] == s["meal"]
+    assert swapped > 0
+
+
+def test_remove_stop_twice_and_logged(fresh_db):
+    from planner.create_plan import remove_stop
+    conn, data = fresh_db
+    plan = _plan(conn, data, budget_try=25000)
+    a = plan["days"][1]["stops"][0]["node_id"]
+    first = remove_stop(conn, plan, a, provider=FakeHotelProvider(), city_data=data)
+    b = next(s["node_id"] for s in first["days"][1]["stops"])
+    second = remove_stop(conn, first, b, provider=FakeHotelProvider(), city_data=data)
+    assert set(second["excluded"]) >= {a, b} and validate_plan(second, data) == []
+    ids = {s["node_id"] for d in second["days"] for s in d["stops"]}
+    assert a not in ids and b not in ids
+    assert conn.execute("SELECT COUNT(*) FROM plan_log").fetchone()[0] == 2
+
+
+def test_remove_stop_rebuilds_when_nothing_fits(fresh_db):
+    # Başka hiçbir yemek mekânı kullanılamıyorsa plan baştan kurulur ve uyarı gösterilir
+    from planner.create_plan import remove_stop
+    conn, data = fresh_db
+    plan = _plan(conn, data, budget_try=25000)
+    meal = next(s for d in plan["days"] for s in d["stops"] if s["kind"] == "meal")
+    used = {s["node_id"] for d in plan["days"] for s in d["stops"]}
+    plan = {**plan, "excluded": [n["node_id"] for n in data.nodes
+                                 if n.get("meal") and n["node_id"] not in used]}
+    new = remove_stop(conn, plan, meal["node_id"], provider=FakeHotelProvider(),
+                      city_data=data, log=False)
+    assert new["status"] == "ok" and new["change"]["rebuilt"]
+    assert "baştan kuruldu" in new["warnings"][0]
+    assert meal["node_id"] not in {s["node_id"] for d in new["days"] for s in d["stops"]}
+    assert validate_plan(new, data) == []
+
+
+def test_fallback_summary_not_reused_and_reason_kept(fresh_db):
+    conn, _ = fresh_db
+    p = FakeHotelProvider()
+    first = summarize_reviews(conn, "h-z", provider=p, llm=FakeLLM(available=False), today=TODAY)
+    assert not first["used_llm"] and "anahtar yok" in first["llm_error"]
+    # Anahtar sonradan eklendi: saklanan basit özet kullanılmaz, dil modeli yeniden denenir
+    second = summarize_reviews(conn, "h-z", provider=p, llm=FakeLLM("Yeni özet."), today=TODAY)
+    assert second["used_llm"] and second["summary"] == "Yeni özet."

@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import sqlite3
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
@@ -82,79 +81,3 @@ def get_hotels(conn: sqlite3.Connection, city: str, check_in: date, check_out: d
     _store(conn, key, hotels, now)
     return HotelResult(sorted(hotels, key=lambda h: h["total_price_try"]), now,
                        provider.name, False, False)
-
-
-def get_hotel_prices(conn: sqlite3.Connection, city: str, hotel_id: str,
-                     date_pairs: list[tuple[date, date]], people: int = 1, provider=None,
-                     now: datetime | None = None, use_cache: bool = True,
-                     max_workers: int = 6) -> dict:
-    # Tek bir otelin birden çok tarih aralığındaki fiyatı, PARALEL (Fırsat Asistanı, madde 25).
-    # Otel kimliğiyle sorulduğu için otel her tarihte bulunur (genel listede çıkmasına gerek yok).
-    # Aynı 60 dk önbellek kuralı geçerlidir; "fiyat yok" sonucu da saklanır.
-    # Dönüş: {(check_in, check_out): otel sözlüğü | None}   None = o tarihte fiyat yok / ulaşılamadı
-    provider = provider or get_provider()
-    now = now or datetime.now()
-    results, misses = {}, []
-    for pair in date_pairs:
-        key = search_key(city, *pair, people, provider.name) + f"|property:{hotel_id}"
-        cached = _load_cached(conn, key)
-        if use_cache and cached and _is_fresh(cached[1], now):
-            results[pair] = cached[0][0] if cached[0] else None
-        else:
-            misses.append((pair, key, cached))
-
-    def fetch(pair):
-        try:
-            return True, provider.property_price(hotel_id, pair[0], pair[1], people)
-        except HotelSourceError:
-            return False, None
-
-    if misses:
-        with ThreadPoolExecutor(max_workers=max_workers) as pool:
-            fetched = list(pool.map(fetch, [p for p, _, _ in misses]))
-        for (pair, key, cached), (ok, hotel) in zip(misses, fetched):
-            if ok:
-                _store(conn, key, [hotel] if hotel else [], now)
-                results[pair] = hotel
-            else:
-                # Kaynak hata verdi: varsa son kayıtlı fiyat, yoksa "bilinmiyor"
-                results[pair] = cached[0][0] if cached and cached[0] else None
-    return results
-
-
-def get_hotels_many(conn: sqlite3.Connection, city: str, date_pairs: list[tuple[date, date]],
-                    people: int = 1, provider=None, now: datetime | None = None,
-                    max_workers: int = 6) -> dict:
-    # Fırsat Asistanı için: birden çok tarih aralığını PARALEL arar (madde 25).
-    # Veritabanı işlemleri ana iş parçacığında, ağ istekleri paralel yapılır
-    # (SQLite bağlantısı iş parçacıkları arasında paylaşılmamalı).
-    # Dönüş: {(check_in, check_out): HotelResult | None}
-    provider = provider or get_provider()
-    now = now or datetime.now()
-    settings = get_city_settings(conn, city)
-    results, misses = {}, []
-    for pair in date_pairs:
-        cached = _load_cached(conn, search_key(city, *pair, people, provider.name))
-        if cached and _is_fresh(cached[1], now):
-            results[pair] = HotelResult(cached[0], cached[1], provider.name, True, False)
-        else:
-            misses.append((pair, cached))
-
-    def fetch(pair):
-        try:
-            return provider.search(settings, pair[0], pair[1], people)
-        except HotelSourceError:
-            return None
-
-    if misses:
-        with ThreadPoolExecutor(max_workers=max_workers) as pool:
-            fetched = list(pool.map(fetch, [p for p, _ in misses]))
-        for (pair, cached), hotels in zip(misses, fetched):
-            if hotels is None:
-                results[pair] = (HotelResult(cached[0], cached[1], provider.name, True, True)
-                                 if cached else None)
-            else:
-                _store(conn, search_key(city, *pair, people, provider.name), hotels, now)
-                results[pair] = HotelResult(sorted(hotels, key=lambda h: h["total_price_try"]),
-                                            now, provider.name, False, False)
-    return results

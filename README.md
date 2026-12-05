@@ -5,7 +5,7 @@ Grup 15 · IND 496 / INF 493 · Galatasaray Üniversitesi · Demo şehri: **İst
 Kullanıcı bütçesini, tarihlerini ve 5 kaydırıcılık "Tatil DNA'sını" girer; uygulama
 **bütçeyi asla aşmayan** gün gün bir gezi planı kurar (öğle ve akşam yemeği durakları,
 otelden çıkış ve otele dönüş dahil), şehir içinde yürüme, toplu taşıma ya da taksiyi seçer,
-oteli **gezi rotasına göre** seçer ve tarihler esnekse **daha ucuz tarih** önerir. Planı dil modeli değil, kuralları garanti eden
+oteli **gezi rotasına göre** seçer. Planı dil modeli değil, kuralları garanti eden
 planlayıcı kurar; dil modeli yalnızca yorum özetlerinde kullanılır.
 
 ## Hızlı başlangıç
@@ -32,9 +32,9 @@ dosyasını `secrets.toml` olarak kopyalayıp anahtarları girin (ya da ortam de
 ## Komutlar
 
 ```bash
-python -m pytest tests -q                              # 112 birim testi (internet gerekmez)
+python -m pytest tests -q                              # 117 birim testi (internet gerekmez)
 python -m tests.scenarios                              # senaryo testi (B7), demo otellerle
-python -m tests.scenarios --live                       # gerçek SerpApi ile (plan başına 6, esnekse +6 arama)
+python -m tests.scenarios --live                       # gerçek SerpApi ile (plan başına 6 arama)
 python -m planner.build_plan --budget 5000             # otelsiz örnek gezi planı (konsolda)
 python -m data.setup_city istanbul --recompute         # süre matrisini OSRM ile yeniden hesapla
 python -m llm.node_scoring data/istanbul/nodes.csv --out puan_onerileri.csv   # C4 (~92 arama)
@@ -56,7 +56,7 @@ python -m logs.plan_log --csv plan_kayitlari.csv       # plan kayıtlarını dö
 
 ```
 wholiday/
-├── config.py               ortak ayarlar (%15 güvenlik payı, %10 Fırsat eşiği, 60 dk önbellek...)
+├── config.py               ortak ayarlar (%15 güvenlik payı, 60 dk önbellek...)
 ├── data/
 │   ├── database.py         A1  SQLite şeması
 │   ├── node_loader.py      A2  düğüm CSV'sini doğrulama ve yükleme
@@ -73,7 +73,6 @@ wholiday/
 │   ├── budget.py           B3  plan sınırı, en az bütçe, serbest para
 │   ├── hotel_selection.py  B5  fiyat grubu (otel sınıfı) + rota odaklı otel seçimi
 │   ├── create_plan.py      B5  ana akış
-│   ├── deals.py            B6  Fırsat Asistanı
 │   └── validation.py       C7  plan doğrulayıcı
 ├── llm/
 │   ├── client.py           dil modeli istemcisi
@@ -88,42 +87,40 @@ wholiday/
 
 | Karar (bağlam Bölüm 4) | Nerede |
 |---|---|
-| 3 zorunlu alan, isteğe bağlı kişi sayısı ve "tarihlerim esnek" | `app/app.py` arama formu |
+| 3 zorunlu alan ve isteğe bağlı kişi sayısı | `app/app.py` arama formu |
 | 5 kaydırıcı, oturum boyunca hatırlanır, hesap yok | `app/app.py` (session_state) |
 | Tek toplam sınır, %15 güvenlik payı, serbest para | `planner/budget.py`, `create_plan.py` |
 | Önce en ucuz otel güvenceye alınır; "en az X TL gerekiyor" | `create_plan.py` adım 3–4 |
 | Önce gezi planı, sonra rotaya en yakın otel | `create_plan.py` adım 5–7, `hotel_selection.py` |
 | Otel listesi 6 ilçe aramasıyla (Kadıköy, Üsküdar, Beşiktaş, Şişli, Fatih, Beyoğlu), tekilleştirilir | `data/hotels.py`, `data/istanbul/city_settings.csv` (`hotel_query`) |
 | Oteller fiyata göre 5 gruba bölünür; ortancası otele kalan paranın %70'ine sığan en üst grup seçilir, grup içinde rotaya en yakın (0,5 km içinde puanı yüksek) otel | `planner/hotel_selection.py`, `config.py` |
-| Fırsat: ±3 gün, paralel, ≥%10, sadece esnekse, "yaklaşık", baştan kurulur; seçilen otelin kendi fiyatı sorulur (property_token) | `planner/deals.py`, `data/hotel_cache.py` (`get_hotel_prices`), `shift_inputs` |
 | 60 dk önbellek, "x dk önce güncellendi", hata olursa son liste | `data/hotel_cache.py` |
 | Son fiyat kontrolü (tek otel araması), %5 uyarısı, kayıt | `data/price_check.py` |
-| Tek plan + "bu yeri çıkar" | `build_plan.py` (`exclude`), `app.py` |
+| Tek plan + "bu yeri çıkar": yerine aynı saate ve bütçeye uyan en iyi alternatif konur, planın geri kalanı (otel, diğer günler, o günün diğer durakları) değişmez; uymazsa yalnızca o gün, o da olmazsa plan baştan kurulur | `build_plan.py` (`replace_stop`), `create_plan.py` (`remove_stop`), `app.py` |
 | Yorumlar yalnızca Google, 2 yıl kuralı, kaynak ve tarih gösterilir | `llm/review_summary.py` |
 | Düğüm puanları LLM önerisi, veritabanına doğrudan yazılmaz | `llm/node_scoring.py` |
 | Yürüme, toplu taşıma ve taksi (toplu taşıma taksiden 20 dk'dan fazla yavaşsa taksi) | `planner/transport.py` |
 | Günün ilk durağına otelden ve gün sonunda otele ulaşım plana ve bütçeye dahil | `create_plan.py` (2. geçiş), `build_plan.py` (`base`) |
 | Her güne öğle (12:00–14:30) ve akşam (19:00–21:30) yemeği durağı | `build_plan.py`, `data/istanbul/nodes.csv` (`meal` sütunu) |
 | Günlük harita: numaralı duraklar, rota çizgisi, noktaya basınca ad ve saat | `app/map_view.py`, `app.py` `day_map` |
-| Aşamalı yükleme (plan önce, Fırsat ve yorum sonra) | `app.py` `deal_box`, `review_box` |
-| Senaryo testi (T2, T7, Fırsat oranı, "en az X TL"), yük testi yok | `tests/scenarios.py` |
+| Aşamalı yükleme (plan önce, yorum özeti sonra) | `app.py` `review_box` |
+| Senaryo testi (T2, T7, "en az X TL"), yük testi yok | `tests/scenarios.py` |
 
 ## Ortak veri formatları (Türkçe adların İngilizce karşılıkları)
 
 | Bağlam dosyasında | Kodda |
 |---|---|
 | `plan_kur` / `ulasim_sec` / `plan_olustur` | `build_plan` / `choose_transport` / `create_plan` |
-| `otelleri_getir` / `firsat_bul` / `plan_dogrula` | `get_hotels` / `find_deal` / `validate_plan` |
+| `otelleri_getir` / `plan_dogrula` | `get_hotels` / `validate_plan` |
 | `son_fiyat_kontrol` / `yorum_ozeti` | `check_latest_price` / `summarize_reviews` |
 | düğüm, şehir, tür, tip | `node`, `city`, `category`, `node_type` |
 | doğa, tarih, macera, dinlenme, kalabalık | `nature`, `history`, `adventure`, `relaxation`, `crowd` |
 | gunler / duraklar / ulasim (yurume, taksi) | `days` / `stops` / `transport` (`walk`, `taxi`) |
 | maliyet: otel, gezi, taksi, toplam, plan sınırı, serbest para | `cost`: `hotel_try`, `sightseeing_try`, `taxi_try`, `total_try`, `plan_limit_try`, `free_money_try` |
-| Fırsat önerisi: yeni varış/ayrılış, tasarruf, yaklaşık | `new_arrival`, `new_departure`, `savings_try`, `savings_percent`, `approximate` |
 
 ## Bilinen sınırlar
 
-- **SerpApi kotası:** plan başına otel listesi 6 + Fırsat Asistanı 6 + yorum 1 = **13 arama**
+- **SerpApi kotası:** plan başına otel listesi 6 + yorum 1 = **7 arama**
   (ücretsiz plan ayda 250, saatte 50). Aynı arama 60 dk içinde önbellekten gelir; geliştirirken
   demo otelleri kullanın.
 - **Önce gezi planı kurulduğu için** gezi bütçeyi bol harcarsa otele kalan para azalır ve daha
@@ -145,6 +142,12 @@ wholiday/
   olabilir. Varış günü otele bırakılan bagaj, ayrılış günü de otelden alınacak bagaj için
   gün otelde başlar ve biter.
 - Otel matriste olmadığı için otel yollarının süresi her zaman tahminidir.
+- **"Bu yeri çıkar" sırası:** (1) yerine aynı öğüne uygun başka bir yemek mekânı ya da başka bir
+  gezi yeri konur; o günün sonraki durakları yerinde kalır, yetişilemiyorsa saatleri biraz ileri
+  kayar. (2) Gezi yerinin yerine bir şey sığmazsa o saat serbest zaman olarak boş kalır.
+  (3) Olmuyorsa yalnızca o gün yeniden kurulur. (4) O gün öğünsüz kalacaksa plan baştan kurulur
+  ve ekranda uyarı çıkar. Şehirde 100 yemek mekânı var; uzun tatillerde bir semtteki mekânlar tükenirse (4) daha sık olur.
+  "Çıkardığım yerleri geri al" planı her zaman baştan kurar.
 - Aynı gün dönüşte (otel yok) günün ilk durağına ve dönüşe ulaşım plana dahil değildir.
 - **Planlayıcı sezgiseldir** (greedy + 10 ağırlık denemesi + günde en fazla 6 durak); en iyi
   sonucu garanti etmez. Puan formülü (`scoring.py`) EM ile kesinleşecek.

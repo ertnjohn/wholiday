@@ -176,7 +176,7 @@ def test_plan_log_csv(fresh_db, tmp_path):
     conn, data = fresh_db
     d = next_weekday(5)
     inputs = {"profile": [3, 4, 2, 3, 3], "budget_try": 2000, "city": "istanbul",
-              "arrival": f"{d}T10:30", "departure": f"{d}T19:00", "people": 1, "flexible": False}
+              "arrival": f"{d}T10:30", "departure": f"{d}T19:00", "people": 1}
     trip = build_plan(inputs["profile"], 2000, inputs["arrival"], inputs["departure"], data=data)
     save_plan(conn, inputs, trip, 0.12)
     assert export_csv(conn, tmp_path / "k.csv") == 1

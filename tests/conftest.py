@@ -72,7 +72,7 @@ class FakeHotelProvider:
         return out
 
     def property_price(self, hotel_id, check_in, check_out, people):
-        # Tek otelin fiyatı (Fırsat Asistanı, son fiyat kontrolü); listeyle aynı kurallar
+        # Tek otelin fiyatı (son fiyat kontrolü); listeyle aynı kurallar
         from data.hotels import HotelSourceError
         with self._lock:
             self.calls += 1

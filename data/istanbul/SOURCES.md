@@ -31,9 +31,22 @@ hangi değerin doğrulandığı, hangisinin tahmin olduğu yazıyor. Araştırma
     müzeler (200–650 TL) tahmindir.
 - **Açılış saatleri:** doğrulananlar dışındakiler tipik saatlerdir. Camilerde cuma öğlen namazı
   nedeniyle cuma 14:30'dan sonra ziyaret varsayıldı. Kış/yaz saati farkları yansıtılmadı.
-- **Yemek mekânları (ist47–ist64):** kişi başı ortalama hesaplar, açılış saatleri ve hangi
-  öğüne uygun oldukları tahmindir. Bazıları tek bir işletme değil bir bölgedir (ör. Kadıköy
-  Balıkçılar Çarşısı, Kadınlar Pazarı büryan salonları, Kuzguncuk kahvaltı evleri).
+- **4 Aralık'ta eklenenler (gezi ist65–ist88, yemek ist89–ist100):** hepsinin saatleri, ücretleri,
+  koordinatları ve DNA puanları tahmindir. Yemek tarafında Develi, Hünkar, Hayvore ve Lokanta Maya
+  tek işletmedir; diğerleri bölgedir (ör. Kumkapı Meyhaneleri, Moda Caddesi Restoranları).
+- **Yemek mekânları (toplam 100: ist47–ist64, ist89–ist100, ist101–ist170):** kişi başı ortalama
+  hesaplar, açılış saatleri, kapalı günler, koordinatlar ve hangi öğüne uygun oldukları tahmindir.
+  Bazıları tek bir işletme değil bir bölgedir (ör. Kadıköy Balıkçılar Çarşısı, Kadınlar Pazarı
+  büryan salonları, Nevizade meyhaneleri, Galata Köprüsü altı balık restoranları).
+  - ist101–ist170 (70 mekân) 4 Aralık 2026'da eklendi. Mekânlar 2026 tarihli rehberlerde
+    (Michelin 2026, yemek.com, oggusto, Time Out İstanbul, yummyistanbul, Lonely Planet) ve
+    Foursquare listelerinde geçen yerlerden seçildi; her birinin hâlâ açık olduğu tek tek
+    kontrol edilmedi. EM'ciler Google Maps'ten açık olup olmadığını, saatleri ve konumu
+    doğrulamalı.
+  - Meyhaneler ve tadım menüsü sunan restoranlar yalnızca akşam yemeği (`dinner`),
+    kahvaltıcılar ve çarşı/esnaf lokantaları yalnızca öğle yemeği (`lunch`) olarak işaretlendi.
+  - Tadım menülü restoranların (Nicole, Mikla, Neolokal, Gallada) fiyatı 7.000–8.000 TL
+    olarak varsayıldı; gerçek tadım menüsü fiyatları bundan yüksek olabilir.
 - **Toplu taşıma süresi:** hat verisi yok; durağa yürüme + bekleme 12 dk, ortalama hız 18 km/sa,
   Avrupa–Asya arası +15 dk ve bir aktarma, 6 km'den uzun yolda bir aktarma varsayıldı.
 - **Kısa Boğaz Turu:** günde bir sefer; kalkış 14:30 varsayıldı (tarifeden kontrol edilmeli).

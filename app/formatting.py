@@ -42,15 +42,6 @@ def short_date(d: date | str) -> str:
     return f"{d.day} {MONTHS[d.month - 1][:3]} {WEEKDAYS[d.weekday()]}"
 
 
-def date_range(start: str | datetime, end: str | datetime) -> str:
-    # Fırsat önerisi metni için: "8-10 Aralık" ya da "30 Kasım-2 Aralık"
-    s = datetime.fromisoformat(start) if isinstance(start, str) else start
-    e = datetime.fromisoformat(end) if isinstance(end, str) else end
-    if s.month == e.month and s.year == e.year:
-        return f"{s.day}-{e.day} {MONTHS[s.month - 1]}"
-    return f"{s.day} {MONTHS[s.month - 1]}-{e.day} {MONTHS[e.month - 1]}"
-
-
 def transport_text(tr: dict | None) -> str | None:
     if not tr:
         return None
@@ -75,14 +66,6 @@ def minutes_ago_text(fetched_at: str | datetime, now: datetime | None = None) ->
     if hours < 24:
         return f"{hours} saat önce güncellendi"
     return f"{hours // 24} gün önce güncellendi"
-
-
-def deal_text(deal: dict) -> str:
-    # "Tatilini 8-10 Aralık'a kaydırırsan otelde yaklaşık 900 TL tasarruf edersin (%19)."
-    saving = round(deal["savings_try"] / 50) * 50 or deal["savings_try"]   # yaklaşık: 50 TL'ye yuvarla
-    pct = f"{deal['savings_percent']:.0f}"
-    return (f"Tatilini {date_range(deal['new_arrival'], deal['new_departure'])} tarihlerine "
-            f"kaydırırsan otelde yaklaşık {try_amount(saving)} tasarruf edersin (%{pct}).")
 
 
 def price_check_text(result: dict) -> tuple[str, str]:

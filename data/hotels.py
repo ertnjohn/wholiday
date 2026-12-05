@@ -14,7 +14,7 @@
 #       ayarındaki her ilçe sorgusu (hotel_query, ";" ile ayrılmış) ayrı ve paralel aranır,
 #       sonuçlar tekilleştirilir. İstanbul: 6 ilçe x ~20 otel = 6 arama.
 #   property_price(otel_id, giriş, çıkış, kişi)   -> tek otelin o tarihlerdeki fiyatı ya da None
-#       (Fırsat Asistanı ve "Son fiyatı kontrol et" için; 1 arama).
+#       ("Son fiyatı kontrol et" için; 1 arama).
 #
 # Sağlayıcı değişirse yalnızca bu dosya değişir; geri kalan kod get_provider() kullanır.
 from __future__ import annotations
@@ -99,7 +99,7 @@ class SerpApiProvider:
 
     def property_price(self, hotel_id: str, check_in: date, check_out: date,
                        people: int) -> dict | None:
-        # Tek bir otelin verilen tarihlerdeki fiyatı (Fırsat Asistanı ve son fiyat kontrolü).
+        # Tek bir otelin verilen tarihlerdeki fiyatı (son fiyat kontrolü).
         # 1 arama harcar. Otel o tarihte fiyat vermiyorsa None.
         payload = self._get({
             "engine": "google_hotels",
@@ -253,7 +253,7 @@ class DemoProvider:
         dlon = settings["center_lon"] - 28.9784 if settings["city"] != "istanbul" else 0
         for i, (name, lat, lon, base, rating, reviews) in enumerate(_DEMO_HOTELS):
             hotel_id = f"demo-{settings['city']}-{i:02d}"
-            # Otelin bazı tarihlerde dolu olması (Fırsat Asistanı'nın atlama kuralı için)
+            # Otelin bazı tarihlerde dolu olması (gerçekçi olsun diye)
             if _noise(hotel_id, check_in, "full") < 0.08:
                 continue
             total = 0.0

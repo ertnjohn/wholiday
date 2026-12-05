@@ -17,13 +17,13 @@
 #   8. Maliyet dökümü ve serbest para hesaplanır, plan kaydedilir (A7).
 #
 # inputs: {'profile': {...} | [5 değer], 'budget_try', 'city', 'arrival', 'departure',
-#          'people' (varsayılan 1), 'flexible' (varsayılan False)}
+#          'people' (varsayılan 1)}
 from __future__ import annotations
 
 import sqlite3
 import time
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import datetime
 
 import config
 from data.hotel_cache import get_hotels
@@ -31,7 +31,7 @@ from data.hotels import HotelSourceError
 from logs.plan_log import save_plan
 from planner.budget import free_money, minimum_budget, plan_limit
 from planner.build_plan import (CityData, build_plan, hotel_base, load_city_data,
-                                 lowest_scoring_stop)
+                                 lowest_scoring_stop, replace_stop, trip_cost)
 from planner.hotel_selection import average_distance_km, choose_hotel, stop_points
 from planner.scoring import normalize_profile
 
@@ -78,16 +78,8 @@ def normalize_inputs(inputs: dict) -> dict:
         "profile": profile, "budget_try": round(budget, 2), "city": city,
         "arrival": arrival.isoformat(timespec="minutes"),
         "departure": departure.isoformat(timespec="minutes"),
-        "people": people, "flexible": bool(inputs.get("flexible", False)),
+        "people": people,
     }
-
-
-def shift_inputs(inputs: dict, days: int) -> dict:
-    # Fırsat Asistanı önerisi kabul edilince: tüm tatil `days` gün kaydırılır (süre aynı)
-    new = dict(inputs)
-    new["arrival"] = (_to_datetime(inputs["arrival"]) + timedelta(days=days)).isoformat(timespec="minutes")
-    new["departure"] = (_to_datetime(inputs["departure"]) + timedelta(days=days)).isoformat(timespec="minutes")
-    return new
 
 
 def _empty_cost(budget: float) -> dict:
@@ -231,3 +223,73 @@ def create_plan(conn: sqlite3.Connection, inputs: dict, exclude=(), *, provider=
     if log:
         save_plan(conn, inp, plan, plan["metrics"]["duration_sec"])
     return plan
+
+
+def remove_stop(conn: sqlite3.Connection, plan: dict, node_id: str, *, provider=None,
+                city_data: CityData | None = None, now: datetime | None = None,
+                log: bool = True) -> dict:
+    # "Bu yeri çıkar" (A6): yalnızca o durak değişir, planın geri kalanı aynı kalır.
+    #   * Yerine aynı zaman aralığına ve kalan bütçeye sığan en iyi alternatif konur
+    #     (yemekse aynı öğüne uygun başka bir mekân, gezi yeriyse başka bir yer).
+    #   * Otel, diğer günler ve diğer durakların saatleri değişmez; yalnızca boşluğa giriş
+    #     ve çıkış yolu yeniden hesaplanır.
+    #   * Gezi yerinin yerine bir şey sığmazsa o saat boş bırakılır (serbest zaman).
+    #   * Yine olmuyorsa (ör. yemek mekânının yerine uyan başka mekân yoksa) yalnızca o gün
+    #     yeniden düzenlenir; otel ve diğer günler aynı kalır.
+    #   * O da olmuyorsa plan o yer olmadan baştan kurulur ve bunu belirten bir uyarı gösterilir.
+    started = time.perf_counter()
+    inp = plan["inputs"]
+    city_data = city_data or load_city_data(inp["city"], conn)
+    nodes_by_id = {n["node_id"]: n for n in city_data.nodes}
+    excluded = set(plan.get("excluded", [])) | {node_id}
+    hotel = plan.get("hotel")
+    cost = plan["cost"]
+    trip_budget = cost["plan_limit_try"] - cost["hotel_try"]
+
+    swap = None
+    if plan.get("status") == "ok":
+        swap = replace_stop(plan["days"], node_id, inp["profile"], trip_budget,
+                            inp["arrival"], inp["departure"], excluded, data=city_data,
+                            people=inp["people"],
+                            base=hotel_base(hotel, city_data.nodes) if hotel else None)
+    if swap is None:
+        name = nodes_by_id.get(node_id, {}).get("name", node_id)
+        new = create_plan(conn, inp, sorted(excluded), provider=provider, city_data=city_data,
+                          now=now, log=log)
+        if new["status"] == "ok":
+            new["warnings"].insert(0, f"{name} yerine aynı saatlere ve bütçeye uyan bir yer "
+                                      "bulunamadı; plan bu yer olmadan baştan kuruldu, bu yüzden "
+                                      "diğer duraklar ve otel değişmiş olabilir.")
+            new["change"] = {"removed": name, "added": None, "date": None, "rebuilt": True,
+                             "day_rebuilt": False}
+        return new
+
+    removed, added = swap["removed"], swap["added"]
+    trip = trip_cost(swap["days"])
+    total = round(cost["hotel_try"] + trip["total_try"], 2)
+    new_cost = {**cost, **{k: trip[k] for k in
+                           ("sightseeing_try", "meal_try", "taxi_try", "transit_try")},
+                "total_try": total, "free_money_try": free_money(cost["budget_try"], total)}
+    points = stop_points({"days": swap["days"]}, nodes_by_id)
+    new = {
+        **plan,
+        "plan_id": uuid.uuid4().hex[:12],
+        "created_at": (now or datetime.now()).isoformat(timespec="seconds"),
+        "excluded": sorted(excluded),
+        "days": swap["days"],
+        "cost": new_cost,
+        "total_score": round(plan["total_score"] - removed["score"]
+                             + (added["score"] if added else 0.0), 4),
+        "warnings": [w for w in plan["warnings"] if "baştan kuruldu" not in w],
+        "change": {"removed": removed["name"], "added": added["name"] if added else None,
+                   "date": swap["date"], "rebuilt": False,
+                   "day_rebuilt": bool(swap.get("day_rebuilt"))},
+        "metrics": {
+            **plan.get("metrics", {}),
+            "hotel_avg_distance_km": average_distance_km(hotel, points) if hotel else None,
+        },
+    }
+    new["metrics"]["duration_sec"] = round(time.perf_counter() - started, 3)
+    if log:
+        save_plan(conn, inp, new, new["metrics"]["duration_sec"])
+    return new

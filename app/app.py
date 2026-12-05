@@ -19,7 +19,7 @@ if str(ROOT) not in sys.path:
 import streamlit as st  # noqa: E402
 
 import config  # noqa: E402
-from app.formatting import (DNA_LABELS, MEAL_LABELS, deal_text, long_date,  # noqa: E402
+from app.formatting import (DNA_LABELS, MEAL_LABELS, long_date,  # noqa: E402
                             minutes_ago_text, price_check_text, short_date, transport_text,
                             try_amount)
 from app.map_view import build_day_map, zoom_for_span  # noqa: E402
@@ -28,8 +28,7 @@ from data.price_check import check_latest_price  # noqa: E402
 from data.setup_city import setup_city  # noqa: E402
 from llm.review_summary import summarize_reviews  # noqa: E402
 from planner.build_plan import load_city_data  # noqa: E402
-from planner.create_plan import create_plan, shift_inputs  # noqa: E402
-from planner.deals import find_deal  # noqa: E402
+from planner.create_plan import create_plan, remove_stop  # noqa: E402
 
 DEFAULT_CITY = "istanbul"
 
@@ -72,17 +71,14 @@ def run_plan(inputs: dict, excluded: list[str] | None = None) -> None:
 
 
 def on_remove_stop(node_id: str) -> None:
-    # "Bu yeri çıkar": plan o düğüm olmadan yeniden kurulur (A6)
-    excluded = list(st.session_state.get("excluded", [])) + [node_id]
-    run_plan(st.session_state["inputs"], excluded)
-
-
-def on_accept_deal(shift_days: int) -> None:
-    # "Bu tarihi seç": plan yeni tarihlerle baştan kurulur (B6)
-    new_inputs = shift_inputs(st.session_state["inputs"], shift_days)
-    st.session_state["arrival_date"] = datetime.fromisoformat(new_inputs["arrival"]).date()
-    st.session_state["departure_date"] = datetime.fromisoformat(new_inputs["departure"]).date()
-    run_plan(new_inputs, [])
+    # "Bu yeri çıkar" (A6): yerine aynı saate ve bütçeye uyan en iyi alternatif konur, planın
+    # geri kalanı (otel, diğer duraklar, diğer günler) değişmez. Uyan yer yoksa plan baştan kurulur.
+    old = st.session_state["plan"]
+    plan = remove_stop(get_connection(), old, node_id,
+                       city_data=get_city_data(old["inputs"]["city"]))
+    st.session_state["excluded"] = plan.get("excluded", [])
+    st.session_state["plan"] = plan
+    st.session_state["price_check"] = None
 
 
 def on_reset_excluded() -> None:
@@ -102,11 +98,11 @@ def init_state() -> None:
     tomorrow = date.today() + timedelta(days=1)
     defaults = {
         **{f"dna_{k}": 3 for k in DNA_LABELS},
-        "budget": 15000, "people": 1, "flexible": False,
+        "budget": 15000, "people": 1,
         "arrival_date": tomorrow, "arrival_time": time(10, 0),
         "departure_date": tomorrow + timedelta(days=2), "departure_time": time(18, 0),
         "plan": None, "inputs": None, "excluded": [], "form_error": None,
-        "price_check": None, "deals": {}, "reviews": {},
+        "price_check": None, "reviews": {},
     }
     for k, v in defaults.items():
         st.session_state.setdefault(k, v)
@@ -137,12 +133,9 @@ def search_screen(cities: list[dict]) -> None:
             st.date_input("Ayrılış tarihi", key="departure_date", min_value=date.today(),
                           format="DD.MM.YYYY")
             st.time_input("Ayrılış saati", key="departure_time", step=timedelta(minutes=30))
-        c4, c5 = st.columns([1, 2])
+        c4, _ = st.columns([1, 2])
         with c4:
             st.number_input("Kişi sayısı", min_value=1, max_value=10, step=1, key="people")
-        with c5:
-            st.checkbox("Tarihlerim esnek (birkaç gün kaydırırsam daha ucuz mu, göster)",
-                        key="flexible")
         submitted = st.form_submit_button("Planımı oluştur", type="primary")
 
     if submitted:
@@ -152,7 +145,7 @@ def search_screen(cities: list[dict]) -> None:
             "budget_try": s["budget"], "city": s["city"],
             "arrival": datetime.combine(s["arrival_date"], s["arrival_time"]).isoformat(timespec="minutes"),
             "departure": datetime.combine(s["departure_date"], s["departure_time"]).isoformat(timespec="minutes"),
-            "people": int(s["people"]), "flexible": bool(s["flexible"]),
+            "people": int(s["people"]),
         }
         with st.spinner("Planın hazırlanıyor…"):
             run_plan(inputs, [])
@@ -279,27 +272,6 @@ def cost_panel(plan: dict) -> None:
                "plandan artan tutarı kapsar.")
 
 
-def deal_box(plan: dict) -> None:
-    # Fırsat Asistanı: plan ekrana geldikten sonra yüklenir (aşamalı yükleme)
-    if not plan["inputs"]["flexible"] or not plan.get("hotel"):
-        return
-    st.subheader("Fırsat Asistanı")
-    deals = st.session_state["deals"]
-    if plan["plan_id"] not in deals:
-        with st.spinner("±3 gün içinde daha ucuz tarihler aranıyor…"):
-            deals[plan["plan_id"]] = find_deal(get_connection(), plan)
-    deal = deals[plan["plan_id"]]
-    if deal is None:
-        st.caption("±3 gün içinde otelde %10'dan fazla tasarruf sağlayan tarih bulunamadı.")
-        return
-    with st.container(border=True):
-        st.success(deal_text(deal))
-        st.caption("Tasarruf yaklaşıktır; tarihi seçersen plan yeni tarihlere göre baştan kurulur "
-                   "(kapalı günler nedeniyle yerler değişebilir).")
-        st.button("Bu tarihi seç", type="primary", on_click=on_accept_deal,
-                  args=(deal["shift_days"],))
-
-
 def review_box(plan: dict) -> None:
     # Otel yorum özeti: plan ekrana geldikten sonra yüklenir (aşamalı yükleme)
     hotel = plan.get("hotel")
@@ -319,8 +291,22 @@ def review_box(plan: dict) -> None:
     meta = ["Kaynak: Google"]
     if summary.get("latest_review_date"):
         meta.append(f"son yorum: {long_date(summary['latest_review_date'])}")
-    meta.append("yapay zekâ özeti" if summary.get("used_llm") else "yapay zekâ özeti kullanılamadı")
+    if summary.get("used_llm"):
+        meta.append("yapay zekâ özeti")
+    else:
+        meta.append("yapay zekâ özeti kullanılamadı")
     st.caption(" · ".join(meta))
+    reason = summary.get("llm_error")
+    if reason:
+        # Nedenini göster ki anahtar ya da kredi sorunu hemen anlaşılsın
+        hint = ""
+        if "tanımlı değil" in reason:
+            hint = " .streamlit\\secrets.toml dosyasında ANTHROPIC_API_KEY satırını kontrol edin."
+        elif "HTTP 401" in reason:
+            hint = " Anahtar geçersiz; console.anthropic.com'da 'API Keys' bölümünden yeni anahtar oluşturun."
+        elif "credit" in reason.lower():
+            hint = " Hesapta kredi yok; console.anthropic.com'da 'Billing' sayfasından kredi yükleyin."
+        st.caption(f"⚠️ Dil modeli hatası: {reason}.{hint}")
 
 
 def plan_screen(plan: dict) -> None:
@@ -342,6 +328,19 @@ def plan_screen(plan: dict) -> None:
     left, right = st.columns([3, 2], gap="large")
     with left:
         st.subheader("Gün gün planın")
+        change = plan.get("change")
+        if change and not change.get("rebuilt"):
+            when = f" ({short_date(change['date'])})" if change.get("date") else ""
+            if change.get("day_rebuilt"):
+                st.info(f"{change['removed']} çıkarıldı. Yerine aynı saate uyan tek bir yer "
+                        f"bulunamadığı için yalnızca o günün planı yeniden düzenlendi{when}; "
+                        "otel ve diğer günler değişmedi.")
+            elif change.get("added"):
+                st.info(f"{change['removed']} çıkarıldı, yerine {change['added']} "
+                        f"konuldu{when}. Planın geri kalanı değişmedi.")
+            else:
+                st.info(f"{change['removed']} çıkarıldı{when}. O saate uyan başka bir yer "
+                        "bulunamadığı için serbest zaman bırakıldı; planın geri kalanı değişmedi.")
         if plan.get("excluded"):
             st.caption(f"Çıkardığın yer sayısı: {len(plan['excluded'])}")
             st.button("Çıkardığım yerleri geri al", on_click=on_reset_excluded)
@@ -351,7 +350,6 @@ def plan_screen(plan: dict) -> None:
     with right:
         hotel_panel(plan)
         cost_panel(plan)
-        deal_box(plan)
         review_box(plan)
         url = config.survey_url()
         if url:

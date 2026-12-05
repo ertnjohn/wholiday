@@ -12,3 +12,6 @@ plan_logs.csv
 
 # Proje bağlam dosyaları (depoya konmaz)
 Wholiday_Proje_Baglami*.md
+
+# Sanal ortam
+.venv/

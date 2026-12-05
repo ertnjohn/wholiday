@@ -1,15 +1,14 @@
-# Parça B testleri: bütçe, otel verisi ve önbellek, otel seçimi, ana akış, Fırsat Asistanı.
+# Parça B testleri: bütçe, otel verisi ve önbellek, otel seçimi, ana akış.
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
 import pytest
 
-from data.hotel_cache import get_hotels, get_hotels_many
+from data.hotel_cache import get_hotels
 from data.hotels import DemoProvider, HotelSourceError, parse_serpapi_properties
 from planner.budget import free_money, minimum_budget, plan_limit
-from planner.create_plan import create_plan, normalize_inputs, shift_inputs
-from planner.deals import candidate_shifts, find_deal
+from planner.create_plan import create_plan, normalize_inputs
 import config
 from planner.hotel_selection import (choose_hotel, median_price, pick_group, price_groups,
                                       select_hotel)
@@ -18,10 +17,10 @@ from planner.validation import validate_plan
 from tests.conftest import FakeHotelProvider, next_weekday
 
 
-def _inputs(day: date, nights=2, budget=15000, flexible=False, people=1, profile=(3, 4, 2, 3, 3)):
+def _inputs(day: date, nights=2, budget=15000, people=1, profile=(3, 4, 2, 3, 3)):
     return {"profile": list(profile), "budget_try": budget, "city": "istanbul",
             "arrival": f"{day}T10:00", "departure": f"{day + timedelta(days=nights)}T18:00",
-            "people": people, "flexible": flexible}
+            "people": people}
 
 
 # ---------------- B3: bütçe ----------------
@@ -95,17 +94,6 @@ def test_stale_cache_on_error(fresh_db):
     assert r.stale and r.hotels and r.minutes_ago(t0 + timedelta(hours=5)) == 300
     with pytest.raises(HotelSourceError):
         get_hotels(conn, "istanbul", d, d + timedelta(days=3), provider=broken)
-
-
-def test_parallel_search(fresh_db):
-    conn, _ = fresh_db
-    p = FakeHotelProvider()
-    d = next_weekday(3)
-    pairs = [(d + timedelta(days=k), d + timedelta(days=k + 2)) for k in range(6)]
-    res = get_hotels_many(conn, "istanbul", pairs, provider=p)
-    assert p.calls == 6 and all(res[x] for x in pairs)
-    get_hotels_many(conn, "istanbul", pairs, provider=p)
-    assert p.calls == 6                                   # ikinci sefer önbellekten
 
 
 # ---------------- B5: otel seçimi ve ana akış ----------------
@@ -196,9 +184,14 @@ def test_parse_property_price():
     assert parse_serpapi_property_price({"name": "Fiyatsız"}, "tok", 2) is None
 
 
-def test_create_plan_ok(fresh_db):
+def test_create_plan_ok(fresh_db, monkeypatch):
+    # 3 otelli sahte listede 3 fiyat grubu tek otelden oluşur; rota odaklı seçimi ölçmek için
+    # tek grup kullanılır (grup seçimi ayrıca test_price_groups_and_group_choice'ta)
+    # Bütçe, gezi planı doyduktan sonra otele merkezdeki oteli alacak para kalsın diye yüksek
+    monkeypatch.setattr(config, "HOTEL_PRICE_GROUPS", 1)
     conn, data = fresh_db
-    plan = create_plan(conn, _inputs(next_weekday(4)), provider=FakeHotelProvider(), city_data=data)
+    plan = create_plan(conn, _inputs(next_weekday(4), budget=30000), provider=FakeHotelProvider(),
+                       city_data=data)
     assert plan["status"] == "ok"
     assert validate_plan(plan, data) == []
     c = plan["cost"]
@@ -260,55 +253,3 @@ def test_exclude_through_main_flow(fresh_db):
     assert target not in {s["node_id"] for d in second["days"] for s in d["stops"]}
     assert validate_plan(second, data) == []
     assert p.calls == 1                                    # otel listesi önbellekten
-
-
-# ---------------- B6: Fırsat Asistanı ----------------
-
-def _deal_provider(arrival: date, cheaper_shift: int, factor: float, missing_shift=None):
-    def price(hid, check_in):
-        base = {"h-cheap-far": 1000, "h-mid-center": 1600, "h-lux": 6000}[hid]
-        return base * factor if check_in == arrival + timedelta(days=cheaper_shift) else base
-    missing = set()
-    if missing_shift is not None:
-        missing = {(h, arrival + timedelta(days=missing_shift))
-                   for h in ("h-cheap-far", "h-mid-center", "h-lux")}
-    return FakeHotelProvider(price_fn=price, missing=missing)
-
-
-def test_deal_found(fresh_db):
-    conn, data = fresh_db
-    d = next_weekday(1, date.today() + timedelta(days=10))
-    p = _deal_provider(d, cheaper_shift=2, factor=0.8)
-    plan = create_plan(conn, _inputs(d, flexible=True), provider=p, city_data=data)
-    deal = find_deal(conn, plan, provider=p)
-    assert deal["shift_days"] == 2 and deal["approximate"]
-    assert deal["savings_percent"] == pytest.approx(20.0)
-    assert p.calls == 1 + 6                                # 6 alternatif tarih
-    moved = shift_inputs(plan["inputs"], deal["shift_days"])
-    assert moved["arrival"] == deal["new_arrival"]
-    replanned = create_plan(conn, moved, provider=p, city_data=data)
-    assert replanned["status"] == "ok" and validate_plan(replanned, data) == []
-
-
-def test_deal_threshold_and_flags(fresh_db):
-    conn, data = fresh_db
-    d = next_weekday(1, date.today() + timedelta(days=10))
-    small = _deal_provider(d, cheaper_shift=-1, factor=0.95)           # %5 < %10
-    plan = create_plan(conn, _inputs(d, flexible=True), provider=small, city_data=data)
-    assert find_deal(conn, plan, provider=small) is None
-    not_flexible = create_plan(conn, _inputs(d, flexible=False), provider=small, city_data=data)
-    assert find_deal(conn, not_flexible, provider=small) is None
-
-
-def test_deal_skips_dates_where_hotel_missing(fresh_db):
-    conn, data = fresh_db
-    d = next_weekday(1, date.today() + timedelta(days=10))
-    p = _deal_provider(d, cheaper_shift=3, factor=0.5, missing_shift=3)
-    plan = create_plan(conn, _inputs(d, flexible=True), provider=p, city_data=data)
-    assert find_deal(conn, plan, provider=p) is None
-
-
-def test_no_past_dates():
-    today = date(2026, 12, 1)
-    shifts = candidate_shifts(datetime(2026, 12, 2, 10), today)
-    assert shifts == [-1, 1, 2, 3]
