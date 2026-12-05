@@ -50,11 +50,11 @@ def build_scenarios(base: date) -> list[dict]:
     fri, mon = _weekday_after(base, 4), _weekday_after(base, 0)
 
     def s(name, day, nights, budget, profile=BALANCED, people=1,
-          arrive="10:00", leave="18:00", expect="ok"):
+          arrive="10:00", leave="18:00", expect="ok", priority="balanced"):
         return {"name": name, "expect": expect, "inputs": {
             "profile": profile, "budget_try": budget, "city": "istanbul",
             "arrival": f"{day}T{arrive}", "departure": f"{day + timedelta(days=nights)}T{leave}",
-            "people": people}}
+            "people": people, "hotel_priority": priority}}
 
     return [
         s("Orta bütçe, hafta sonu 3 gün", fri, 2, 15000),
@@ -68,12 +68,15 @@ def build_scenarios(base: date) -> list[dict]:
         s("3 kişi", fri, 2, 30000, people=3),
         s("Doğa sever", fri, 2, 12000, profile=NATURE),
         s("Gece varış", fri, 2, 12000, arrive="23:00"),
+        s("20.000 TL, gezmeye öncelik", fri, 2, 20000, priority="sightseeing"),
+        s("20.000 TL, dengeli", fri, 2, 20000),
+        s("20.000 TL, konfora öncelik", fri, 2, 20000, priority="comfort"),
     ]
 
 
 FIELDS = ["scenario", "expected", "status", "ok_as_expected", "budget_try", "plan_limit_try",
           "total_try", "free_money_try", "over_limit", "validation_errors", "stop_count",
-          "hotel", "hotel_km", "cheapest_km", "t7_reduction_percent",
+          "hotel_priority", "hotel_class", "hotel", "hotel_try", "hotel_km", "cheapest_km", "t7_reduction_percent",
           "min_budget_try", "min_budget_correct", "duration_sec"]
 
 
@@ -97,6 +100,10 @@ def run(conn, data, provider, today: date) -> list[dict]:
             m = plan["metrics"]
             if plan["hotel"]:
                 r["hotel"] = plan["hotel"]["name"]
+                r["hotel_try"] = plan["hotel"]["total_price_try"]
+                r["hotel_priority"] = plan["inputs"]["hotel_priority"]
+                ch = plan.get("hotel_choice") or {}
+                r["hotel_class"] = f"{ch.get('group')}/{ch.get('group_count')} {ch.get('group_name', '')}"
                 r["hotel_km"], r["cheapest_km"] = m["hotel_avg_distance_km"], m["cheapest_avg_distance_km"]
                 if m["hotel_avg_distance_km"] is not None and m["cheapest_avg_distance_km"]:
                     r["t7_reduction_percent"] = round(

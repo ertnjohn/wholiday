@@ -6,17 +6,16 @@
 #    Gruplar her aramada canlı listeden çıkar; bu yüzden tarih, sezon ve enflasyonla
 #    kendiliğinden güncel kalır (sabit TL aralıkları kullanılmaz).
 #
-# 2. Grup seçimi: gezi planı kurulduktan sonra otele kalan para H = plan sınırı - gezi maliyeti.
-#    Ortanca fiyatı H x HOTEL_GROUP_SHARE (0,70)'i geçmeyen EN ÜST grup seçilir; hiçbiri
-#    uymuyorsa en ucuz grup. Oran, otele kalan paranın bir kısmı serbest paraya kalsın diyedir.
+# 2. Grup seçimi: OTEL PAYINA göre. Otel payı, gezi planı kurulmadan önce kullanıcının
+#    önceliğine göre ayrılır (create_plan.hotel_budget: plan sınırı x %25 / %45 / %65).
+#    Ortanca fiyatı otel payını geçmeyen EN ÜST grup seçilir; hiçbiri uymuyorsa en ucuz grup.
 #    Örnek (2 gece): grup ortancaları 2.500 / 3.800 / 5.000 / 6.800 / 12.000 TL
-#        H = 9.000 TL -> 6.300 TL'ye sığan en üst grup: 3 (Orta)
-#        H = 4.000 TL -> 2.800 TL -> 1 (Ekonomik)
+#        otel payı 7.650 TL -> 4 (Konforlu)      otel payı 2.300 TL -> 1 (Ekonomik)
 #
-# 3. Grup içinde seçim: yalnızca fiyatı H'ye sığan oteller aday olur. Plandaki yerlere ORTALAMA
-#    KUŞ UÇUŞU uzaklığı en az olan otel bulunur; ondan en fazla HOTEL_NEAR_SLACK_KM (0,5 km)
-#    uzak olanlar arasında Google puanı (yorum sayısına göre düzeltilmiş) en yüksek olan seçilir.
-#    Tip 2 düğümlerde (başlangıç != bitiş) iki noktanın ortası kullanılır.
+# 3. Grup içinde seçim: fiyatı otele kalan paraya (plan sınırı - gezi maliyeti) sığanlar aday
+#    olur. Plandaki yerlere ORTALAMA KUŞ UÇUŞU uzaklığı en az olan otel bulunur; ondan en fazla
+#    HOTEL_NEAR_SLACK_KM (0,5 km) uzak olanlar arasında Google puanı (yorum sayısına göre
+#    düzeltilmiş) en yüksek olan seçilir. Tip 2 düğümlerde başlangıç-bitiş ortası kullanılır.
 #
 # Az yorumlu otellerin puanı ortalamaya çekilir (ör. 3 yorumla 5,0 alan otel, 2.000 yorumla
 # 4,6 alan otelden daha iyi sayılmaz). Puanı olmayan ilanlar ortalamanın biraz altında sayılır.
@@ -79,10 +78,9 @@ def median_price(group: list[dict]) -> float:
     return prices[mid] if len(prices) % 2 else (prices[mid - 1] + prices[mid]) / 2
 
 
-def pick_group(groups: list[list[dict]], money_left: float, share: float | None = None) -> int:
-    # Ortanca fiyatı money_left x share'i geçmeyen en üst grubun sırası; yoksa 0 (en ucuz)
-    share = share or config.HOTEL_GROUP_SHARE
-    target = money_left * share
+def pick_group(groups: list[list[dict]], hotel_budget: float) -> int:
+    # Ortanca fiyatı otel payını geçmeyen en üst grubun sırası; yoksa 0 (en ucuz)
+    target = hotel_budget
     chosen = 0
     for i, g in enumerate(groups):
         if g and median_price(g) <= target + 1e-6:
@@ -90,14 +88,17 @@ def pick_group(groups: list[list[dict]], money_left: float, share: float | None 
     return chosen
 
 
-def choose_hotel(hotels: list[dict], money_left: float,
-                 points: list[tuple[float, float]]) -> tuple[dict | None, dict]:
-    # money_left: plan sınırından gezi maliyeti düşüldükten sonra otele kalan para.
+def choose_hotel(hotels: list[dict], money_left: float, points: list[tuple[float, float]],
+                 hotel_budget: float | None = None) -> tuple[dict | None, dict]:
+    # money_left  : plan sınırından gezi maliyeti düşüldükten sonra otele kalan para (üst sınır).
+    # hotel_budget: otel payı; sınıfı (grubu) belirler. Verilmezse money_left kullanılır.
     # Dönüş: (seçilen otel, açıklama)  açıklama ekranda neden bu otelin seçildiğini anlatır.
     if not any(h["total_price_try"] <= money_left + 1e-6 for h in hotels):
         return None, {}
+    if hotel_budget is None:
+        hotel_budget = money_left
     groups = price_groups(hotels)
-    g = pick_group(groups, money_left)
+    g = pick_group(groups, min(hotel_budget, money_left))
     candidates = [h for h in groups[g] if h["total_price_try"] <= money_left + 1e-6]
     # Seçilen grupta sığan otel yoksa (yalnızca en ucuz grupta olabilir) bir alt gruba inilir
     while not candidates and g > 0:
@@ -123,7 +124,7 @@ def choose_hotel(hotels: list[dict], money_left: float,
         "group_count": len(groups),
         "group_name": group_name(g, len(groups)),
         "group_median_try": round(median_price(groups[g]), 2),
-        "target_try": round(money_left * config.HOTEL_GROUP_SHARE, 2),
+        "hotel_budget_try": round(hotel_budget, 2),
         "extra_km": extra,
         "adjusted_rating": round(adjusted_rating(best), 2),
         "candidates": len(candidates),

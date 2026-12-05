@@ -112,21 +112,25 @@ def test_price_groups_and_group_choice():
     groups = price_groups(hotels)
     assert len(groups) == 5 and all(len(g) == 3 for g in groups)
     assert [median_price(g) for g in groups] == [2500, 3800, 5000, 6800, 12000]
-    assert pick_group(groups, 9000) == 2          # 9.000 x 0,70 = 6.300 -> Orta
-    assert pick_group(groups, 4000) == 0          # 2.800 -> Ekonomik
-    assert pick_group(groups, 20000) == 4         # 14.000 -> Lüks
+    assert pick_group(groups, 6300) == 2          # otel payı 6.300 -> Orta
+    assert pick_group(groups, 7650) == 3          # 7.650 -> Konforlu
+    assert pick_group(groups, 2800) == 0          # 2.800 -> Ekonomik
+    assert pick_group(groups, 14000) == 4         # 14.000 -> Lüks
     assert pick_group(groups, 1000) == 0          # hiçbiri sığmıyor -> en ucuz grup
-    hotel, info = choose_hotel(hotels, 9000, [(41.01, 28.98)])
+    hotel, info = choose_hotel(hotels, 9000, [(41.01, 28.98)], hotel_budget=6300)
     assert hotel["hotel_id"].startswith("g2-") and info["group_name"] == "Orta"
+    # Otel payı otele kalan paradan büyük olamaz: sınıf kalan paraya göre kısılır
+    hotel, info = choose_hotel(hotels, 4000, [(41.01, 28.98)], hotel_budget=20000)
+    assert info["group"] == 2 and hotel["total_price_try"] <= 4000
 
 
 def test_group_follows_money_left():
     points = [(41.008, 28.978), (41.011, 28.983)]
     hotels = [_h("cheap", 1000, 41.10, 29.10), _h("far", 2000, 41.10, 29.10),
               _h("near", 2100, 41.01, 28.98), _h("lux", 9000, 41.008, 28.978)]
-    # 4 otel -> 4 grup; 3.000 TL x 0,70 = 2.100 -> 3. grup (near)
+    # 4 otel -> 4 grup; otel payı verilmezse kalan para kullanılır: 3.000 -> 3. grup (near)
     assert select_hotel(hotels, 3000, points)["hotel_id"] == "near"
-    # 1.500 TL x 0,70 = 1.050 -> en ucuz grup
+    # 1.500 -> en ucuz grup
     assert select_hotel(hotels, 1500, points)["hotel_id"] == "cheap"
     assert select_hotel(hotels, 500, points) is None
     assert select_hotel(hotels, 1500, [])["hotel_id"] == "cheap"          # durak yoksa en ucuz
@@ -184,14 +188,10 @@ def test_parse_property_price():
     assert parse_serpapi_property_price({"name": "Fiyatsız"}, "tok", 2) is None
 
 
-def test_create_plan_ok(fresh_db, monkeypatch):
-    # 3 otelli sahte listede 3 fiyat grubu tek otelden oluşur; rota odaklı seçimi ölçmek için
-    # tek grup kullanılır (grup seçimi ayrıca test_price_groups_and_group_choice'ta)
-    # Bütçe, gezi planı doyduktan sonra otele merkezdeki oteli alacak para kalsın diye yüksek
-    monkeypatch.setattr(config, "HOTEL_PRICE_GROUPS", 1)
+def test_create_plan_ok(fresh_db):
+    # 15.000 TL, Dengeli: otel payı 12.750 x 0,45 ≈ 5.740 TL -> merkezdeki otelin sınıfı
     conn, data = fresh_db
-    plan = create_plan(conn, _inputs(next_weekday(4), budget=30000), provider=FakeHotelProvider(),
-                       city_data=data)
+    plan = create_plan(conn, _inputs(next_weekday(4)), provider=FakeHotelProvider(), city_data=data)
     assert plan["status"] == "ok"
     assert validate_plan(plan, data) == []
     c = plan["cost"]
@@ -237,6 +237,7 @@ def test_hotel_error_without_cache(fresh_db):
     ({"departure": "2020-01-01T10:00"}, "Ayrılış"),
     ({"profile": [1, 2, 3]}, "profil"),
     ({"people": 0}, "Kişi"),
+    ({"hotel_priority": "lüks"}, "önceliği"),
 ])
 def test_input_validation(bad, msg):
     with pytest.raises(ValueError, match=msg):
@@ -253,3 +254,55 @@ def test_exclude_through_main_flow(fresh_db):
     assert target not in {s["node_id"] for d in second["days"] for s in d["stops"]}
     assert validate_plan(second, data) == []
     assert p.calls == 1                                    # otel listesi önbellekten
+
+
+# ---------------- B3/B5: bütçe dengesi (otel payı, kullanıcı önceliği) ----------------
+
+def test_hotel_budget_share_floor_and_minimum():
+    from planner.create_plan import hotel_budget
+    assert hotel_budget(17000, 2000, 3000, "balanced") == pytest.approx(7650)     # %45
+    assert hotel_budget(17000, 2000, 3000, "sightseeing") == pytest.approx(4250)  # %25
+    assert hotel_budget(17000, 2000, 3000, "comfort") == pytest.approx(11050)     # %65
+    assert hotel_budget(17000, 2000, 9000, "comfort") == pytest.approx(8000)      # geziye taban kalır
+    assert hotel_budget(5000, 4500, 3000, "sightseeing") == pytest.approx(4500)   # en ucuz otelden az olmaz
+
+
+def test_trip_floor_counts_meals_and_transport(ist):
+    from planner.create_plan import trip_floor
+    _, data = ist
+    d = next_weekday(4)
+    one = trip_floor(data, datetime.fromisoformat(f"{d}T10:00"),
+                     datetime.fromisoformat(f"{d + timedelta(days=2)}T18:00"), 1)
+    three = trip_floor(data, datetime.fromisoformat(f"{d}T10:00"),
+                       datetime.fromisoformat(f"{d + timedelta(days=2)}T18:00"), 3)
+    assert one > 0 and three == pytest.approx(3 * one)
+
+
+def _class(plan):
+    return plan["hotel_choice"]["group"]
+
+
+def test_priority_and_budget_drive_hotel_class(fresh_db):
+    conn, data = fresh_db
+    p = DemoProvider()
+    d = next_weekday(1, date.today() + timedelta(days=10))
+    plans = {}
+    for budget in (8000, 20000):
+        for prio in ("sightseeing", "balanced", "comfort"):
+            plan = create_plan(conn, {**_inputs(d, budget=budget), "hotel_priority": prio},
+                               provider=p, city_data=data, log=False)
+            assert plan["status"] == "ok" and validate_plan(plan, data) == []
+            assert plan["cost"]["total_try"] <= plan["cost"]["plan_limit_try"] + 1e-6
+            assert plan["hotel_choice"]["priority"] == prio
+            plans[budget, prio] = plan
+    # 20.000 TL'yi Dengeli seçen en ucuz sınıfa düşmez
+    assert _class(plans[20000, "balanced"]) > 1
+    # Öncelik konfora kaydıkça otel sınıfı düşmez; bütçe artınca da düşmez
+    for b in (8000, 20000):
+        assert (_class(plans[b, "sightseeing"]) <= _class(plans[b, "balanced"])
+                <= _class(plans[b, "comfort"]))
+    for prio in ("sightseeing", "balanced", "comfort"):
+        assert _class(plans[8000, prio]) <= _class(plans[20000, prio])
+    # Varsayılan öncelik Dengeli
+    default = create_plan(conn, _inputs(d, budget=20000), provider=p, city_data=data, log=False)
+    assert default["inputs"]["hotel_priority"] == "balanced"

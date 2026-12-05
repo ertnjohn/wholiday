@@ -87,13 +87,14 @@ wholiday/
 
 | Karar (bağlam Bölüm 4) | Nerede |
 |---|---|
-| 3 zorunlu alan ve isteğe bağlı kişi sayısı | `app/app.py` arama formu |
+| 3 zorunlu alan; isteğe bağlı kişi sayısı ve bütçe önceliği (varsayılan Dengeli) | `app/app.py` arama formu |
 | 5 kaydırıcı, oturum boyunca hatırlanır, hesap yok | `app/app.py` (session_state) |
 | Tek toplam sınır, %15 güvenlik payı, serbest para | `planner/budget.py`, `create_plan.py` |
 | Önce en ucuz otel güvenceye alınır; "en az X TL gerekiyor" | `create_plan.py` adım 3–4 |
 | Önce gezi planı, sonra rotaya en yakın otel | `create_plan.py` adım 5–7, `hotel_selection.py` |
 | Otel listesi 6 ilçe aramasıyla (Kadıköy, Üsküdar, Beşiktaş, Şişli, Fatih, Beyoğlu), tekilleştirilir | `data/hotels.py`, `data/istanbul/city_settings.csv` (`hotel_query`) |
-| Oteller fiyata göre 5 gruba bölünür; ortancası otele kalan paranın %70'ine sığan en üst grup seçilir, grup içinde rotaya en yakın (0,5 km içinde puanı yüksek) otel | `planner/hotel_selection.py`, `config.py` |
+| Bütçe dengesi: kullanıcı önceliğini seçer (Gezmeye öncelik / **Dengeli** / Konfora öncelik); otel payı = plan sınırı × %25 / %45 / %65, gezi kurulmadan önce ayrılır (geziye öğün + ulaşım tabanı kalır, en ucuz otelden az olmaz) | `planner/create_plan.py` (`hotel_budget`, `trip_floor`), `config.py` (`HOTEL_PRIORITIES`), `app/app.py` |
+| Oteller fiyata göre 5 gruba bölünür; ortancası otel payını geçmeyen en üst grup seçilir, grup içinde rotaya en yakın (0,5 km içinde puanı yüksek) otel | `planner/hotel_selection.py`, `config.py` |
 | 60 dk önbellek, "x dk önce güncellendi", hata olursa son liste | `data/hotel_cache.py` |
 | Son fiyat kontrolü (tek otel araması), %5 uyarısı, kayıt | `data/price_check.py` |
 | Tek plan + "bu yeri çıkar": yerine aynı saate ve bütçeye uyan en iyi alternatif konur, planın geri kalanı (otel, diğer günler, o günün diğer durakları) değişmez; uymazsa yalnızca o gün, o da olmazsa plan baştan kurulur | `build_plan.py` (`replace_stop`), `create_plan.py` (`remove_stop`), `app.py` |
@@ -123,9 +124,10 @@ wholiday/
 - **SerpApi kotası:** plan başına otel listesi 6 + yorum 1 = **7 arama**
   (ücretsiz plan ayda 250, saatte 50). Aynı arama 60 dk içinde önbellekten gelir; geliştirirken
   demo otelleri kullanın.
-- **Önce gezi planı kurulduğu için** gezi bütçeyi bol harcarsa otele kalan para azalır ve daha
-  düşük bir otel sınıfı seçilir (bağlamdaki "önce plan, sonra otel" kararının sonucu).
-
+- **Bütçe önceliği bağlam dosyasındaki "dağılıma planlayıcı karar verir" kararını değiştirir**
+  (otel payı gezi kurulmadan ayrılır). Oranlar (%25/%45/%65) EM'in gerekçelendireceği ayarlardır.
+- **T7 ölçümü** seçilen oteli kalan paraya sığan EN UCUZ otelle karşılaştırır; otel artık bütçeye göre
+  bir sınıftan seçildiği için en ucuz otel merkezdeyse T7 negatif çıkabilir.
 - **Süre matrisi şu an tahmini.** Kod internetsiz bir ortamda yazıldı; OSRM'ye ulaşılamadı.
   İnternetli bir bilgisayarda `python -m data.setup_city istanbul --recompute` çalıştırılıp
   oluşan `data/istanbul/travel_matrix.csv` depoya eklenmeli.

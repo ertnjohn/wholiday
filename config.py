@@ -13,9 +13,22 @@ from functools import lru_cache
 SAFETY_MARGIN = 0.15          # bütçenin %15'i güvenlik payı (madde 9)
 MAX_REMOVE_ITERATIONS = 10    # otele para yetmezse en fazla kaç düğüm çıkarılır (B5)
 
+# ---- Bütçe dengesi: kullanıcının önceliğine göre otele ayrılan pay (B3/B5) ----
+# Otelin parası gezi planı kurulmadan ÖNCE ayrılır: otel payı = plan sınırı x oran.
+# Kullanıcı arama ekranında önceliğini seçer; seçmezse "balanced" (Dengeli). Oranlar EM'in
+# gerekçelendireceği ayar değerleridir.
+HOTEL_PRIORITIES = {
+    "sightseeing": 0.25,      # Gezmeye öncelik: para geziye ve yemeğe gider, otel sade olur
+    "balanced": 0.45,         # Dengeli: bütçe arttıkça otel de iyileşir
+    "comfort": 0.65,          # Konfora öncelik: iyi otel, gezi daha sade
+}
+HOTEL_PRIORITY_NAMES = {"sightseeing": "Gezmeye öncelik", "balanced": "Dengeli",
+                        "comfort": "Konfora öncelik"}
+DEFAULT_HOTEL_PRIORITY = "balanced"
+TRIP_FLOOR_TRANSPORT_TRY = 150  # gezi tabanı: günde kişi başı ulaşım payı (öğünlere ek olarak)
+
 # ---- Otel sınıfı (fiyat grubu) seçimi (B5) ----
 HOTEL_PRICE_GROUPS = 5        # otel listesi fiyata göre kaç eşit gruba bölünür
-HOTEL_GROUP_SHARE = 0.70      # ortanca fiyatı "otele kalan para x bu oran"ı geçmeyen en üst grup seçilir
 HOTEL_NEAR_SLACK_KM = 0.5     # grup içinde en yakın otelden bu kadar uzak olanlar puanla yarışır
 
 # ---- Veri tazeliği ----
