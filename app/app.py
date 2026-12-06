@@ -11,10 +11,13 @@ import sys
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
-# Streamlit betiği app/ klasöründen çalıştırır; proje kökünü import yoluna ekle
+# Streamlit betiği app/ klasöründen çalıştırır ve bu klasörü import yolunun başına koyar.
+# Proje kökü her zaman EN BAŞA alınır; yoksa "import app" app/ paketini değil bu dosyayı
+# (app/app.py) bulur ve "app.formatting" bulunamaz (kök yolda zaten varsa da olur).
 ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+if str(ROOT) in sys.path:
+    sys.path.remove(str(ROOT))
+sys.path.insert(0, str(ROOT))
 
 import streamlit as st  # noqa: E402
 
@@ -98,7 +101,7 @@ def init_state() -> None:
     tomorrow = date.today() + timedelta(days=1)
     defaults = {
         **{f"dna_{k}": 3 for k in DNA_LABELS},
-        "budget": 15000, "people": 1, "hotel_priority": config.DEFAULT_HOTEL_PRIORITY,
+        "budget": 15000, "people": 1,
         "arrival_date": tomorrow, "arrival_time": time(10, 0),
         "departure_date": tomorrow + timedelta(days=2), "departure_time": time(18, 0),
         "plan": None, "inputs": None, "excluded": [], "form_error": None,
@@ -133,16 +136,9 @@ def search_screen(cities: list[dict]) -> None:
             st.date_input("Ayrılış tarihi", key="departure_date", min_value=date.today(),
                           format="DD.MM.YYYY")
             st.time_input("Ayrılış saati", key="departure_time", step=timedelta(minutes=30))
-        c4, c5 = st.columns([1, 2])
+        c4, _ = st.columns([1, 2])
         with c4:
             st.number_input("Kişi sayısı", min_value=1, max_value=10, step=1, key="people")
-        with c5:
-            st.radio("Bütçeni neye öncelik vererek harcayalım?",
-                     options=list(config.HOTEL_PRIORITIES), key="hotel_priority",
-                     format_func=lambda k: config.HOTEL_PRIORITY_NAMES[k], horizontal=True,
-                     help="Gezmeye öncelik: para geziye ve yemeğe gider, otel sade olur. "
-                          "Dengeli: bütçe arttıkça otel de iyileşir. "
-                          "Konfora öncelik: daha iyi otel, gezi daha sade.")
         submitted = st.form_submit_button("Planımı oluştur", type="primary")
 
     if submitted:
@@ -152,7 +148,7 @@ def search_screen(cities: list[dict]) -> None:
             "budget_try": s["budget"], "city": s["city"],
             "arrival": datetime.combine(s["arrival_date"], s["arrival_time"]).isoformat(timespec="minutes"),
             "departure": datetime.combine(s["departure_date"], s["departure_time"]).isoformat(timespec="minutes"),
-            "people": int(s["people"]), "hotel_priority": s["hotel_priority"],
+            "people": int(s["people"]),
         }
         with st.spinner("Planın hazırlanıyor…"):
             run_plan(inputs, [])
@@ -248,9 +244,7 @@ def hotel_panel(plan: dict) -> None:
         if choice.get("group_name"):
             st.caption(f"🏷️ Otel sınıfı: **{choice['group_name']}** "
                        f"({choice['group_count']} fiyat grubundan {choice['group']}.)")
-        basis = (f"{choice['priority_name'].lower()} tercihine ve bütçene göre"
-                 if choice.get("priority_name") else "bütçene göre")
-        cls = (f"{basis} {choice['group_name']} sınıfı oteller arasından"
+        cls = (f"bütçene göre {choice['group_name']} sınıfı oteller arasından"
                if choice.get("group_name") else "uygun oteller arasından")
         if choice.get("reason") == "rating":
             why = (f"{cls} puanı daha yüksek olan seçildi; rotaya en yakın seçenekten "

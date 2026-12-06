@@ -234,6 +234,17 @@ def load_crossings(conn: sqlite3.Connection, path: str | Path) -> int:
     return _load_simple_csv(conn, path, "zone_crossing")
 
 
+def load_traffic(conn: sqlite3.Connection, path: str | Path) -> int:
+    # Bir şehrin trafik katsayılarını tamamen yeniler
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        lines = [ln for ln in f if not ln.lstrip().startswith("#")]
+    cities = {r["city"].strip().lower() for r in csv.DictReader(lines) if r.get("city")}
+    with conn:
+        for c in cities:
+            conn.execute("DELETE FROM traffic_factor WHERE city = ?", (c,))
+    return _load_simple_csv(conn, path, "traffic_factor")
+
+
 def _main() -> int:
     p = argparse.ArgumentParser(description="Düğüm CSV'sini doğrulayıp yükler")
     p.add_argument("csv")

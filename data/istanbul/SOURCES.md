@@ -56,3 +56,13 @@ hangi değerin doğrulandığı, hangisinin tahmin olduğu yazıyor. Araştırma
   kuş uçuşu x 1,3; Boğaz geçişleri köprü/tünel üzerinden). İnternet erişimi olan bir
   bilgisayarda `python -m data.setup_city istanbul --recompute` ile OSRM'den gerçek yol
   süreleri alınmalı ve dosya depoya yeniden eklenmeli.
+
+## Trafik katsayısı (traffic.csv)
+
+Gün tipi (hafta içi / cuma / cumartesi / pazar) ve saat aralığına göre trafik katsayısı:
+o saatte yolda geçen süre ÷ trafiksiz süre. Taksi süresi bu katsayıyla çarpılır. Toplu taşımada hat
+verisi olmadığı için yolun yarısı trafiğe açık (otobüs) sayılır: yol süresi × (1 + (katsayı − 1) × 0,5);
+durağa yürüme/bekleme ve yaka değiştirme süresi etkilenmez.
+Değerler **tahminidir**; TomTom Trafik Endeksi İstanbul 2025 verisine göre ayarlanmıştır
+(ortalama sıkışıklık %62, yoğun saat ortalama hızı ~21 km/sa):
+https://www.tomtom.com/traffic-index/istanbul-traffic/

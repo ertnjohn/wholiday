@@ -47,7 +47,7 @@ from datetime import date, datetime, timedelta
 from typing import Callable, Iterable, Sequence
 
 from data.database import (WEEKDAYS, connect, get_city_settings, get_crossings, get_nodes,
-                           get_travel_matrix)
+                           get_traffic, get_travel_matrix)
 from data.node_loader import parse_time, parse_time_range
 from data.travel_matrix import haversine_m
 from planner.scoring import normalize_profile, suitability
@@ -108,7 +108,8 @@ def load_city_data(city: str, conn: sqlite3.Connection | None = None,
             matrix = get_travel_matrix(conn, city)
             if not matrix:
                 raise LookupError(f"'{city}' için süre matrisi yok (python -m data.travel_matrix)")
-            transport_fn = make_transport_fn(matrix, settings, get_crossings(conn, city))
+            transport_fn = make_transport_fn(matrix, settings, get_crossings(conn, city),
+                                             get_traffic(conn, city))
         return CityData(city, nodes, settings, transport_fn)
     finally:
         if owns_conn:
@@ -195,12 +196,15 @@ class _Trial:
     def spent_total(self) -> float:
         return sum(self.spent.values())
 
-    def _evaluate(self, n, current, t, end, weekday, meal=None, deadline=None):
-        # Adayı dener; uygunsa (değer, ayrıntılar) döner, değilse None
+    def _evaluate(self, n, current, t, end, weekday, meal=None, deadline=None, leave=None):
+        # Adayı dener; uygunsa (değer, ayrıntılar) döner, değilse None.
+        # leave: önceki yerden çıkış saati (trafik katsayısı için; yemek beklerken t ileri alınsa
+        # da yola çıkış saati önceki durağın bitişi sayılır, doğrulama da böyle hesaplar)
         window = self.data.opening(n["node_id"], weekday)
         if window is None:
             return None
-        tr = self.data.transport_fn(current, n, self.people) if current else None
+        depart = t if leave is None else leave
+        tr = self.data.transport_fn(current, n, self.people, at=(weekday, depart)) if current else None
         travel = tr["duration_min"] if tr else 0
         begin = max(t + travel, window[0])
         if meal:
@@ -213,7 +217,8 @@ class _Trial:
             return None
         if deadline is not None and finish > deadline:
             return None                    # sonraki yemeğe yetişilemez
-        back = self.data.transport_fn(n, self.base, self.people) if self.base else None
+        back = (self.data.transport_fn(n, self.base, self.people, at=(weekday, finish))
+                if self.base else None)
         if finish + (back["duration_min"] if back else 0) > end:
             return None                    # gün bitmeden (otele dönüş dahil) bitmiyor
         entry = n["fee_try"] * self.people
@@ -239,6 +244,7 @@ class _Trial:
             return {"date": day.isoformat(), "stops": [], "return_transport": None, "back_time": None}
         weekday = day.weekday()
         current, t = self.base, start
+        leave = start
         pending = needed_meals(self.data, start, end)
         sight_count = 0
         while True:
@@ -250,7 +256,7 @@ class _Trial:
                 pool = [n for n in self.meal_nodes if n["node_id"] not in self.visited
                         and n["meal"] in (due, "both")]
                 for n in pool:
-                    r = self._evaluate(n, current, t, end, weekday, meal=due)
+                    r = self._evaluate(n, current, t, end, weekday, meal=due, leave=leave)
                     if r and (best is None or r[0] > best[0]):
                         best = r
                 if best is None:
@@ -270,7 +276,7 @@ class _Trial:
                 for n in self.sights:
                     if n["node_id"] in self.visited:
                         continue
-                    r = self._evaluate(n, current, t, end, weekday, deadline=deadline)
+                    r = self._evaluate(n, current, t, end, weekday, deadline=deadline, leave=leave)
                     if r and (best is None or r[0] > best[0]):
                         best = r
                 if best is None:
@@ -299,9 +305,10 @@ class _Trial:
                 "category": n["category"], "hint": n.get("hint"),
             })
             current, t = n, finish
+            leave = finish
         ret, back_time = None, None
         if stops and self.base:
-            ret = self.data.transport_fn(current, self.base, self.people)
+            ret = self.data.transport_fn(current, self.base, self.people, at=(weekday, t))
             self._add_leg(ret)
             back_time = _hhmm(t + ret["duration_min"])
         return {"date": day.isoformat(), "stops": stops, "return_transport": ret,
@@ -438,7 +445,7 @@ def replace_stop(days: list[dict], node_id: str, profile, sightseeing_budget: fl
         for k in range(j, len(new_stops)):
             s = new_stops[k]
             n = nodes[s["node_id"]]
-            leg = data.transport_fn(cur, n, people) if cur else None
+            leg = data.transport_fn(cur, n, people, at=(weekday, t)) if cur else None
             begin0 = parse_time(s["start_time"])
             begin = max(begin0, t + (leg["duration_min"] if leg else 0))
             if begin > begin0:
@@ -458,7 +465,8 @@ def replace_stop(days: list[dict], node_id: str, profile, sightseeing_budget: fl
             return None                            # gün tamamen boşalmasın
         last_end = parse_time(new_stops[-1]["end_time"])
         if base:
-            ret = data.transport_fn(nodes[new_stops[-1]["node_id"]], base, people)
+            ret = data.transport_fn(nodes[new_stops[-1]["node_id"]], base, people,
+                                     at=(weekday, last_end))
             if last_end + ret["duration_min"] > day_end:
                 return None
             new_day["return_transport"] = ret
@@ -490,7 +498,7 @@ def replace_stop(days: list[dict], node_id: str, profile, sightseeing_budget: fl
         window = data.opening(n["node_id"], weekday)
         if window is None:
             continue
-        leg_in = data.transport_fn(prev, n, people) if prev else None
+        leg_in = data.transport_fn(prev, n, people, at=(weekday, ready)) if prev else None
         begin = max(ready + (leg_in["duration_min"] if leg_in else 0), window[0])
         if meal:
             ms, me = data.meal_window(meal)

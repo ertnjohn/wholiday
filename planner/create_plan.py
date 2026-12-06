@@ -7,11 +7,9 @@
 #   2. Plan sınırı = bütçe x 0,85 (güvenlik payı).
 #   3. Otel listesi çekilir (60 dk önbellek kuralıyla).
 #   4. En ucuz otelin parası güvenceye alınır; hiçbir otel sığmıyorsa "en az X TL gerekiyor".
-#      Otel payı ayrılır: plan sınırı x önceliğin oranı (Gezmeye öncelik %25, Dengeli %45,
-#      Konfora öncelik %65); geziye taban kalacak şekilde kısılır, en ucuz otelden az olamaz.
-#   5–6. Plan sınırı - otel payı ile gezi planı kurulur (A'nın build_plan'ı).
-#   7. Otel seçilir (hotel_selection.py): oteller fiyata göre 5 gruba bölünür,
-#      otel payına göre bir grup (otel sınıfı) seçilir, grubun içinden plandaki yerlere
+#   5–6. Kalan parayla gezi planı kurulur (A'nın build_plan'ı).
+#   7. Kalan parayla otel seçilir (hotel_selection.py): oteller fiyata göre 5 gruba bölünür,
+#      kalan paraya göre bir grup (otel sınıfı) seçilir, grubun içinden plandaki yerlere
 #      ortalama uzaklığı en az olan (yakın olanlar arasında puanı yüksek olan) alınır;
 #      para hiçbir otele yetmezse plandan en düşük puanlı düğüm çıkarılıp tekrar denenir.
 #      Sonra plan, otel her günün başlangıç ve bitiş noktası olacak şekilde yeniden kurulur
@@ -19,8 +17,7 @@
 #   8. Maliyet dökümü ve serbest para hesaplanır, plan kaydedilir (A7).
 #
 # inputs: {'profile': {...} | [5 değer], 'budget_try', 'city', 'arrival', 'departure',
-#          'people' (varsayılan 1), 'hotel_priority' ('sightseeing' | 'balanced' | 'comfort',
-#          varsayılan 'balanced')}
+#          'people' (varsayılan 1)}
 from __future__ import annotations
 
 import sqlite3
@@ -33,9 +30,8 @@ from data.hotel_cache import get_hotels
 from data.hotels import HotelSourceError
 from logs.plan_log import save_plan
 from planner.budget import free_money, minimum_budget, plan_limit
-from planner.build_plan import (MEALS, MIN_DAY_WINDOW, CityData, build_plan, day_windows,
-                                 hotel_base, load_city_data, lowest_scoring_stop, needed_meals,
-                                 replace_stop, trip_cost)
+from planner.build_plan import (CityData, build_plan, hotel_base, load_city_data,
+                                 lowest_scoring_stop, replace_stop, trip_cost)
 from planner.hotel_selection import average_distance_km, choose_hotel, stop_points
 from planner.scoring import normalize_profile
 
@@ -78,36 +74,12 @@ def normalize_inputs(inputs: dict) -> dict:
         raise ValueError("Kişi sayısı sayı olmalı.")
     if not 1 <= people <= MAX_PEOPLE:
         raise ValueError(f"Kişi sayısı 1 ile {MAX_PEOPLE} arasında olmalı.")
-    priority = inputs.get("hotel_priority") or config.DEFAULT_HOTEL_PRIORITY
-    if priority not in config.HOTEL_PRIORITIES:
-        raise ValueError("Bütçe önceliği geçersiz.")
     return {
         "profile": profile, "budget_try": round(budget, 2), "city": city,
         "arrival": arrival.isoformat(timespec="minutes"),
         "departure": departure.isoformat(timespec="minutes"),
-        "people": people, "hotel_priority": priority,
+        "people": people,
     }
-
-
-def trip_floor(city_data: CityData, arrival: datetime, departure: datetime, people: int) -> float:
-    # Gezinin en az ihtiyacı: her günün öğünleri için en ucuz yemek + günlük ulaşım payı (kişi başı).
-    # Otel payı bu tabanı yemesin diye kullanılır; "konfora öncelik" seçen de aç gezmesin.
-    cheapest = {m: min((n["fee_try"] for n in city_data.nodes if n.get("meal") in (m, "both")),
-                       default=0.0) for m in MEALS}
-    total = 0.0
-    for _, start, end in day_windows(arrival, departure, city_data.settings):
-        if end - start < MIN_DAY_WINDOW:
-            continue
-        total += sum(cheapest[m] for m in needed_meals(city_data, start, end))
-        total += config.TRIP_FLOOR_TRANSPORT_TRY
-    return round(total * people, 2)
-
-
-def hotel_budget(limit: float, cheapest_hotel: float, floor: float, priority: str) -> float:
-    # Otel payı = plan sınırı x önceliğin oranı; geziye taban kalacak şekilde kısılır,
-    # ama en ucuz otelden az olamaz.
-    share = config.HOTEL_PRIORITIES[priority]
-    return round(max(cheapest_hotel, min(limit * share, limit - floor)), 2)
 
 
 def _empty_cost(budget: float) -> dict:
@@ -154,30 +126,20 @@ def create_plan(conn: sqlite3.Connection, inputs: dict, exclude=(), *, provider=
                            f"Bu tarihler için en az {need:,.0f} TL gerekiyor.".replace(",", "."),
                            min_budget_try=need)
 
-    # ---- 4b: otel payı (bütçe dengesi) ----
-    # Otelin parası gezi kurulmadan ÖNCE ayrılır: plan sınırı x önceliğin oranı (%25/%45/%65),
-    # geziye taban (öğünler + ulaşım) kalacak şekilde kısılır, en ucuz otelden az olamaz.
-    # Böylece gezi otelin parasını yiyemez; bütçe arttıkça otel sınıfı da yükselir.
-    hb = 0.0
-    if nights > 0:
-        hb = hotel_budget(limit, reserve, trip_floor(city_data, arrival, departure, inp["people"]),
-                          inp["hotel_priority"])
-
     # ---- 5–7: gezi planı + rota odaklı otel seçimi ----
-    # 1. geçiş: otel bilinmeden gezi planı (plan sınırı - otel payı ile) kurulur ve otel
-    #    otel payının belirlediği sınıftan, bu plana göre seçilir.
+    # 1. geçiş: otel bilinmeden gezi planı kurulur ve otel bu plana göre seçilir.
     # 2. geçiş: plan, seçilen otel başlangıç/bitiş noktası olacak şekilde yeniden kurulur;
     #    böylece otelden çıkış ve otele dönüş yolları saate ve bütçeye dahil olur.
     excluded = set(exclude)
     removed: list[str] = []
     hotel, first, hotel_choice = None, None, {}
     for _ in range(config.MAX_REMOVE_ITERATIONS + 1):
-        first = build_plan(inp["profile"], limit - hb, arrival, departure,
+        first = build_plan(inp["profile"], limit - reserve, arrival, departure,
                            excluded | set(removed), data=city_data, people=inp["people"])
         if nights == 0:
             break
         hotel, hotel_choice = choose_hotel(hotels, limit - first["cost"]["total_try"],
-                                           stop_points(first, nodes_by_id), hotel_budget=hb)
+                                           stop_points(first, nodes_by_id))
         if hotel is not None:
             break
         drop = lowest_scoring_stop(first)
@@ -189,9 +151,7 @@ def create_plan(conn: sqlite3.Connection, inputs: dict, exclude=(), *, provider=
         return _failed(inp, "insufficient_budget", "Bütçe otel ve gezi için yetmiyor.",
                        min_budget_try=minimum_budget(reserve))
     if hotel:
-        # Otel paydan ucuz geldiyse artan para geziye değil serbest paraya kalır
-        trip = build_plan(inp["profile"], limit - max(hotel["total_price_try"], hb),
-                          arrival, departure,
+        trip = build_plan(inp["profile"], limit - hotel["total_price_try"], arrival, departure,
                           excluded | set(removed), data=city_data, people=inp["people"],
                           base=hotel_base(hotel, city_data.nodes))
     else:
@@ -243,9 +203,7 @@ def create_plan(conn: sqlite3.Connection, inputs: dict, exclude=(), *, provider=
         "days": trip["days"],
         "hotel": ({**hotel, "fetched_at": hotel_result.fetched_at.isoformat(timespec="seconds")}
                   if hotel else None),
-        "hotel_choice": ({**hotel_choice, "priority": inp["hotel_priority"],
-                          "priority_name": config.HOTEL_PRIORITY_NAMES[inp["hotel_priority"]]}
-                         if hotel_choice else hotel_choice),
+        "hotel_choice": hotel_choice,
         "hotel_data": ({"source": hotel_result.source, "from_cache": hotel_result.from_cache,
                         "stale": hotel_result.stale,
                         "fetched_at": hotel_result.fetched_at.isoformat(timespec="seconds"),
@@ -286,9 +244,7 @@ def remove_stop(conn: sqlite3.Connection, plan: dict, node_id: str, *, provider=
     excluded = set(plan.get("excluded", [])) | {node_id}
     hotel = plan.get("hotel")
     cost = plan["cost"]
-    # Gezi, otel payına dokunmaz (create_plan'daki 2. geçişle aynı kural)
-    hb = (plan.get("hotel_choice") or {}).get("hotel_budget_try") or 0.0
-    trip_budget = cost["plan_limit_try"] - max(cost["hotel_try"], hb)
+    trip_budget = cost["plan_limit_try"] - cost["hotel_try"]
 
     swap = None
     if plan.get("status") == "ok":

@@ -37,6 +37,7 @@ _dna_columns = ",\n    ".join(
 #                  yürüme + bekleme süresi, yaka değiştirme ek süresi, aktarma mesafesi, taksiye
 #                  göre en fazla kaç dk yavaş olabileceği) ve öğün pencereleri (lunch_*, dinner_*)
 #   zone_crossing  bölgeler arası geçiş noktaları (ör. Boğaz köprüleri); yalnızca tahmini süre için
+#   traffic_factor gün tipi ve saate göre trafik katsayısı (taksi / otobüs süresi çarpanı)
 #   hotel_cache    otel önbelleği (B); search_key = city|check_in|check_out|people|source,
 #                  hotel_id = SerpApi property_token, fetched_at = ISO 8601
 #   hotel_search   yapılan aramalar (sonuçsuz arama da "çekildi" sayılsın diye ayrı tutulur)
@@ -120,6 +121,15 @@ CREATE TABLE IF NOT EXISTS zone_crossing (
     PRIMARY KEY (city, name)
 );
 
+CREATE TABLE IF NOT EXISTS traffic_factor (
+    city        TEXT NOT NULL,
+    day_type    TEXT NOT NULL CHECK (day_type IN ('weekday', 'friday', 'saturday', 'sunday')),
+    start_time  TEXT NOT NULL,
+    end_time    TEXT NOT NULL,
+    factor      REAL NOT NULL CHECK (factor > 0),
+    PRIMARY KEY (city, day_type, start_time)
+);
+
 CREATE TABLE IF NOT EXISTS hotel_cache (
     search_key        TEXT NOT NULL,
     hotel_id          TEXT NOT NULL,
@@ -171,7 +181,7 @@ CREATE TABLE IF NOT EXISTS price_check (
 """
 
 TABLES = (
-    "node", "travel_matrix", "city_settings", "zone_crossing", "hotel_cache",
+    "node", "travel_matrix", "city_settings", "zone_crossing", "traffic_factor", "hotel_cache",
     "hotel_search", "review_summary", "plan_log", "price_check",
 )
 
@@ -219,6 +229,12 @@ def list_cities(conn: sqlite3.Connection) -> list[dict]:
 
 def get_crossings(conn: sqlite3.Connection, city: str) -> list[dict]:
     rows = conn.execute("SELECT * FROM zone_crossing WHERE city = ?", (city,))
+    return [dict(r) for r in rows]
+
+
+def get_traffic(conn: sqlite3.Connection, city: str) -> list[dict]:
+    rows = conn.execute("SELECT day_type, start_time, end_time, factor FROM traffic_factor "
+                        "WHERE city = ? ORDER BY day_type, start_time", (city,))
     return [dict(r) for r in rows]
 
 

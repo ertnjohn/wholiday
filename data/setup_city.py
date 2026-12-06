@@ -7,7 +7,7 @@
 #     python -m data.setup_city istanbul --recompute --offline   # sadece tahmini süreler
 #
 # Şehrin dosyaları data/<şehir>/ klasöründe durur:
-#     nodes.csv, city_settings.csv, crossings.csv (isteğe bağlı),
+#     nodes.csv, city_settings.csv, crossings.csv ve traffic.csv (isteğe bağlı),
 #     travel_matrix.csv (hesaplanan süreler; depoya konur ki her kurulumda OSRM'ye gidilmesin)
 from __future__ import annotations
 
@@ -16,7 +16,8 @@ import sys
 from pathlib import Path
 
 from data.database import create
-from data.node_loader import load_city_settings, load_crossings, load_nodes, read_csv
+from data.node_loader import (load_city_settings, load_crossings, load_nodes, load_traffic,
+                              read_csv)
 from data.travel_matrix import compute, export_csv, import_csv
 
 DATA_DIR = Path(__file__).resolve().parent
@@ -32,6 +33,8 @@ def setup_city(city: str, db=None, offline: bool = False, recompute: bool = Fals
     load_city_settings(conn, folder / "city_settings.csv")
     if (folder / "crossings.csv").exists():
         load_crossings(conn, folder / "crossings.csv")
+    if (folder / "traffic.csv").exists():
+        load_traffic(conn, folder / "traffic.csv")
     records, errors = read_csv(folder / "nodes.csv")
     if errors:
         raise ValueError("Düğüm tablosunda hatalar var:\n  - " + "\n  - ".join(errors))

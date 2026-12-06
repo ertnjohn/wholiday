@@ -1,6 +1,7 @@
 # B4 — Ulaşım seçimi. Planlayıcının (A5) içinde kullanılır.
 #
-#     transport_fn(from_point, to_point, people=1) -> {'mode', 'duration_min', 'fee_try'}
+#     transport_fn(from_point, to_point, people=1, at=None) -> {'mode', 'duration_min', 'fee_try'}
+#     at = (haftanın günü 0-6, günün dakikası): yola çıkış zamanı; trafik katsayısı buna göre seçilir.
 #
 # Üç yol var: yürüme ('walk'), toplu taşıma ('transit') ve taksi ('taxi').
 #   1. Yürüme süresi eşiğin (20 dk) altındaysa yürünür.
@@ -12,6 +13,13 @@
 #     (ör. otel) aynı tahmin yöntemiyle (kuş uçuşu x 1,3; Boğaz'da köprü/tünel) hesaplanır.
 #   * Toplu taşıma: hat verisi olmadığı için TAHMİN edilir:
 #       durağa yürüme + bekleme + yol mesafesi / ortalama hız (+ yaka değiştirme ek süresi)
+#
+# Trafik: o gün ve saatin trafik katsayısı (data/<şehir>/traffic.csv; ör. hafta içi 16-20 x1,8):
+#   * Taksi süresi (matristeki trafiksiz süre) katsayıyla çarpılır.
+#   * Toplu taşımada yolun yalnızca bir kısmı trafiğe açıktır (otobüs; metro/vapur değil). Hat
+#     verisi olmadığı için yolun TRANSIT_TRAFFIC_SHARE'i (yarısı) trafiğe açık sayılır:
+#     yol süresi x (1 + (katsayı - 1) x 0,5). Ör. katsayı 2,0 iken taksi 2 kat, toplu taşımanın
+#     yol kısmı 1,5 kat uzar; erişim/bekleme ve yaka değiştirme süresi değişmez.
 #
 # Ücretler:
 #   * Taksi araç başınadır: (açılış + km x km ücreti, alt sınırla) x gereken araç sayısı
@@ -27,6 +35,26 @@ from data.travel_matrix import DETOUR_FACTOR, estimate, haversine_m
 TransportFn = Callable[..., dict]
 
 
+TRANSIT_TRAFFIC_SHARE = 0.5   # toplu taşıma yolunun trafiğe açık (otobüs) sayılan kısmı
+
+DAY_TYPES = ("weekday", "weekday", "weekday", "weekday", "friday", "saturday", "sunday")
+
+
+def _minutes(hhmm: str) -> int:
+    h, m = hhmm.split(":")
+    return int(h) * 60 + int(m)
+
+
+def traffic_factor(traffic, weekday: int, minute: float) -> float:
+    # traffic: [{'day_type', 'start_time', 'end_time', 'factor'}]; aralık [başlangıç, bitiş).
+    # Tablo yoksa ya da saat tabloda yoksa 1,0 (trafiksiz).
+    day_type = DAY_TYPES[weekday % 7]
+    for r in traffic or ():
+        if r["day_type"] == day_type and _minutes(r["start_time"]) <= minute < _minutes(r["end_time"]):
+            return float(r["factor"])
+    return 1.0
+
+
 def taxi_fare(distance_m: float, settings: dict, people: int = 1) -> float:
     one = settings["taxi_base_fare_try"] + distance_m / 1000 * settings["taxi_per_km_try"]
     one = max(one, settings.get("taxi_min_fare_try") or 0)
@@ -38,12 +66,15 @@ def _crosses_zone(a: dict, b: dict) -> bool:
     return bool(a.get("zone") and b.get("zone") and a["zone"] != b["zone"])
 
 
-def transit_estimate(src: dict, dst: dict, settings: dict, people: int = 1) -> dict:
+def transit_estimate(src: dict, dst: dict, settings: dict, people: int = 1,
+                     factor: float = 1.0) -> dict:
+    # factor: o saatin trafik katsayısı; yol süresinin yalnızca trafiğe açık kısmına uygulanır
     distance_km = haversine_m(src["end_lat"], src["end_lon"],
                               dst["start_lat"], dst["start_lon"]) * DETOUR_FACTOR / 1000
     cross = _crosses_zone(src, dst)
     minutes = (settings["transit_access_min"]
                + distance_km / settings["transit_speed_kmh"] * 60
+               * (1 + (factor - 1) * TRANSIT_TRAFFIC_SHARE)
                + (settings["transit_cross_extra_min"] if cross else 0))
     transfers = 1 if cross or distance_km > settings["transit_transfer_km"] else 0
     fee = people * (settings["transit_fare_try"] + transfers * settings["transit_transfer_fare_try"])
@@ -61,21 +92,23 @@ def _leg(matrix: dict, src: dict, dst: dict, mode: str, settings: dict, crossing
 
 
 def choose_transport(src: dict, dst: dict, matrix: dict, settings: dict,
-                     crossings=None, people: int = 1) -> dict:
+                     crossings=None, people: int = 1, at=None, traffic=None) -> dict:
     walk = _leg(matrix, src, dst, "walk", settings, crossings)
     if walk["duration_min"] <= settings["walk_threshold_min"]:
         return {"mode": "walk", "duration_min": round(walk["duration_min"]), "fee_try": 0.0}
     car = _leg(matrix, src, dst, "car", settings, crossings)
-    taxi = {"mode": "taxi", "duration_min": round(car["duration_min"]),
+    factor = traffic_factor(traffic, *at) if at is not None else 1.0
+    taxi = {"mode": "taxi", "duration_min": round(car["duration_min"] * factor),
             "fee_try": taxi_fare(car["distance_m"], settings, people)}
     if not settings.get("transit_fare_try"):
         return taxi                                   # şehirde toplu taşıma tanımlı değil
-    transit = transit_estimate(src, dst, settings, people)
+    transit = transit_estimate(src, dst, settings, people, factor)
     if transit["duration_min"] - taxi["duration_min"] > settings["transit_max_extra_min"]:
         return taxi
     return transit
 
 
-def make_transport_fn(matrix: dict, settings: dict, crossings=None) -> TransportFn:
-    # Matrisi ve ayarları bir kez yükleyip `f(src, dst, people=1)` döndürür (planlayıcı için)
-    return lambda src, dst, people=1: choose_transport(src, dst, matrix, settings, crossings, people)
+def make_transport_fn(matrix: dict, settings: dict, crossings=None, traffic=None) -> TransportFn:
+    # Matrisi ve ayarları bir kez yükleyip `f(src, dst, people=1, at=None)` döndürür (planlayıcı için)
+    return lambda src, dst, people=1, at=None: choose_transport(
+        src, dst, matrix, settings, crossings, people, at=at, traffic=traffic)

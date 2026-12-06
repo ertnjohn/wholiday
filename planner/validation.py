@@ -86,15 +86,15 @@ def validate_plan(plan: dict, data: CityData, people: int | None = None) -> list
                     errors.append(f"{label}: günün ilk durağında ulaşım bilgisi olmamalı")
                 got = None
             else:
-                expected = data.transport_fn(origin, n, people)
+                ready = (prev_end if prev is not None
+                         else windows.get(day["date"], (start, None))[0])
+                expected = data.transport_fn(origin, n, people, at=(weekday, ready))
                 if got is None:
                     errors.append(f"{label}: ulaşım bilgisi eksik"
                                   + (" (otelden çıkış)" if prev is None else ""))
                     got = expected
                 elif not same_leg(got, expected):
                     errors.append(f"{label}: ulaşım süre matrisiyle tutarsız")
-                ready = (prev_end if prev is not None
-                         else windows.get(day["date"], (start, None))[0])
                 if start < ready + got["duration_min"]:
                     errors.append(f"{label}: önceki noktadan yetişilemiyor (saat çakışması)")
                 leg_fee(got)
@@ -121,7 +121,7 @@ def validate_plan(plan: dict, data: CityData, people: int | None = None) -> list
         # Gün sonu: otele dönüş
         ret = day.get("return_transport")
         if base and day["stops"]:
-            expected = data.transport_fn(prev, base, people)
+            expected = data.transport_fn(prev, base, people, at=(weekday, prev_end))
             if ret is None:
                 errors.append(f"{day['date']}: otele dönüş yolu eksik")
                 ret = expected

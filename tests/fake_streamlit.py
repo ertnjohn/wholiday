@@ -76,7 +76,6 @@ def make_fake_streamlit(submit: bool = False):
     st.slider = widget(lambda a, k: k.get("value", a[0] if a else 1))
     st.number_input = widget(lambda a, k: k.get("value", k.get("min_value", 0)))
     st.selectbox = widget(lambda a, k: (k.get("options") or a[0])[0])
-    st.radio = widget(lambda a, k: (k.get("options") or a[0])[0])
     st.date_input = widget(lambda a, k: k.get("value"))
     st.time_input = widget(lambda a, k: k.get("value"))
     st.checkbox = widget(lambda a, k: k.get("value", False))

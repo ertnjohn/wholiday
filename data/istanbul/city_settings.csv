@@ -2,12 +2,14 @@
 # Taksi: İBB 2026 ücret tarifesi (20.07.2026'dan itibaren): açılış 71,94 TL, km 47,92 TL.
 # Kısa mesafe alt sınırı (231 TL) tahmindir: Şubat 2026'daki 210 TL + Temmuz'daki %10 zam.
 # Toplu taşıma: İstanbulkart elektronik tam bilet 46,20 TL, ilk aktarma 34,40 TL (20.07.2026 tarifesi).
-#   Hat verisi olmadığı için süre tahmindir: durağa yürüme + bekleme (12 dk) + mesafe / 18 km/sa;
-#   Avrupa-Asya arası (Marmaray/vapur) +15 dk ve bir aktarma; 6 km'den uzun yollarda bir aktarma.
+#   Hat verisi olmadığı için süre tahmindir: durağa yürüme + bekleme (15 dk) + mesafe / 20 km/sa;
+#   Avrupa-Asya arası (Marmaray/vapur) +5 dk ve bir aktarma; 6 km'den uzun yollarda bir aktarma.
+#   Bu üç değer Google Routes'tan alınan 124 gerçek toplu taşıma rotasına göre ayarlandı
+#   (Aralık 2026; eski 12 dk / 18 km/sa / +15 dk karşı yakada ortalama 12 dk fazla gösteriyordu).
 #   Toplu taşıma taksiden 20 dk'dan fazla yavaşsa taksi seçilir.
 # car_speed_kmh = 20: trafik nedeniyle düşük tutuldu (yalnızca OSRM kullanılamazsa tahminde kullanılır).
 # departure_buffer_min = 120: havalimanları şehir merkezine uzak olduğu için.
 # Öğün pencereleri: öğle 12:00-14:30, akşam 19:00-21:30 (yemeğe bu aralıkta başlanır).
 # hotel_query: ";" ile ayrılmış ilçe sorguları; her biri ayrı otel araması (6 arama x ~20 otel).
 city,display_name,hotel_query,center_lat,center_lon,taxi_base_fare_try,taxi_per_km_try,taxi_min_fare_try,walk_threshold_min,walk_speed_kmh,car_speed_kmh,day_start,day_end,arrival_buffer_min,departure_buffer_min,taxi_capacity,transit_fare_try,transit_transfer_fare_try,transit_speed_kmh,transit_access_min,transit_cross_extra_min,transit_transfer_km,transit_max_extra_min,lunch_start,lunch_end,dinner_start,dinner_end
-istanbul,İstanbul,Kadıköy otelleri;Üsküdar otelleri;Beşiktaş otelleri;Şişli otelleri;Fatih otelleri;Beyoğlu otelleri,41.0082,28.9784,71.94,47.92,231,20,4.5,20,09:00,22:00,60,120,4,46.20,34.40,18,12,15,6,20,12:00,14:30,19:00,21:30
+istanbul,İstanbul,Kadıköy otelleri;Üsküdar otelleri;Beşiktaş otelleri;Şişli otelleri;Fatih otelleri;Beyoğlu otelleri,41.0082,28.9784,71.94,47.92,231,20,4.5,20,09:00,22:00,60,120,4,46.20,34.40,20,15,5,6,20,12:00,14:30,19:00,21:30
