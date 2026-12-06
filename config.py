@@ -11,12 +11,36 @@ from functools import lru_cache
 
 # ---- Bütçe kararları ----
 SAFETY_MARGIN = 0.15          # bütçenin %15'i güvenlik payı (madde 9)
-MAX_REMOVE_ITERATIONS = 10    # otele para yetmezse en fazla kaç düğüm çıkarılır (B5)
 
-# ---- Otel sınıfı (fiyat grubu) seçimi (B5) ----
-HOTEL_PRICE_GROUPS = 5        # otel listesi fiyata göre kaç eşit gruba bölünür
-HOTEL_GROUP_SHARE = 0.70      # ortanca fiyatı "otele kalan para x bu oran"ı geçmeyen en üst grup seçilir
-HOTEL_NEAR_SLACK_KM = 0.5     # grup içinde en yakın otelden bu kadar uzak olanlar puanla yarışır
+# ---- Artan paranın paylaşımı (B3/B5) ----
+# Önce tabanlar garanti edilir: bütün öğünler (en ucuz farklı restoranlar + yolları) ve en ucuz
+# otel. Plan sınırından tabanlar düşülünce kalan "artan para" şöyle paylaşılır:
+#   otel  : BUDGET_SHARE_HOTEL  (daha iyi otel sınıfı)
+#   yemek : BUDGET_SHARE_MEAL   (daha iyi restoranlar)
+#   gezi  : kalanı              (ücretli yerler, taksi)
+# Bir kalem payını kullanmazsa artan para otele ya da serbest paraya kalır.
+BUDGET_SHARE_HOTEL = 0.40
+BUDGET_SHARE_MEAL = 0.30
+# Plan kurulduktan sonra plan sınırında para artıyorsa (amaç artan parayı az bırakmak; %15
+# güvenlik payı zaten ayrı):
+#   1) daha üst sınıf bir otel sığıyorsa plan o otelle yeniden kurulur (en fazla bu kadar adım)
+#   2) kalan paranın TAXI_UPGRADE_SHARE kadarıyla toplu taşıma yolları taksiye çevrilir
+#      (taksi toplu taşımadan yavaş değilse; en çok zaman kazandıran önce). 0 = çevirme yok.
+HOTEL_UPGRADE_STEPS = 2
+TAXI_UPGRADE_SHARE = 1.0
+
+# ---- Otel sınıfı (gecelik fiyat bandı) seçimi (B5) ----
+# Sabit gecelik fiyat bantları: (sınıf adı, gecelik en az fiyat TL). Gerçek SerpApi fiyatlarının
+# dağılımına göre seçildi (Aralık 2026):
+#   * İlçe aramaları (164 İstanbul oteli, ortanca 2.633 TL/gece): < 2.000 ~%29 · 2.000–3.000 ~%36 ·
+#     3.000–5.000 ~%30 · ≥ 5.000 ~%5 (büyük zincir oteller, en pahalısı ~7.500 TL).
+#   * 5 yıldızlı arama (18 otel, gecelik 8.250–43.400 TL): 8–10 bin 6 otel (ör. InterContinental,
+#     Conrad) · 10–20 bin 7 otel (ör. Ritz-Carlton, Shangri-La) · ≥ 20 bin 5 otel (ör. Çırağan,
+#     Four Seasons).
+# Bütçenin yettiği en üst bant seçilir, bant içinde rotaya en yakın otel alınır.
+HOTEL_PRICE_BANDS = (("Ekonomik", 0), ("Orta", 2000), ("Konforlu", 3000), ("Lüks", 5000),
+                     ("Üst lüks", 10000), ("Saray", 20000))
+HOTEL_MAX_AVG_KM = 10.0       # plandaki yerlere ortalama bundan uzak otel aday sayılmaz (havalimanı vb.)
 
 # ---- Veri tazeliği ----
 HOTEL_CACHE_MINUTES = 60      # otel listesi 60 dk saklanır (T5)

@@ -7,10 +7,12 @@
 #       otele göre ne kadar az (hedef >= %20)
 #   "En az X TL gerekiyor" mesajının doğruluğu (X ile plan kuruluyor, X - 10 ile kurulmuyor)
 #   T1  plan üretim süresi (ölçülür ve raporlanır)
+#   Öğün önceliği: bütçe "en az X TL"ye yetiyorsa hiçbir öğün atlanmamalı (tam X bütçesiyle de)
+#   Yolda geçen süre (gün başına dakika): rota ne kadar toplu
 #
 # Kullanım:
 #     python -m tests.scenarios                         # demo otel verisiyle (kota harcamaz)
-#     python -m tests.scenarios --live                  # gerçek SerpApi ile (plan başına 6 arama)
+#     python -m tests.scenarios --live                  # gerçek SerpApi ile (plan başına 7 otel + 1 yorum araması)
 #     python -m tests.scenarios --out senaryo_sonuc.csv
 #
 # Senaryolar EM ile birlikte gözden geçirilmelidir (SCENARIOS listesi).
@@ -73,8 +75,22 @@ def build_scenarios(base: date) -> list[dict]:
 
 FIELDS = ["scenario", "expected", "status", "ok_as_expected", "budget_try", "plan_limit_try",
           "total_try", "free_money_try", "over_limit", "validation_errors", "stop_count",
-          "hotel", "hotel_km", "cheapest_km", "t7_reduction_percent",
-          "min_budget_try", "min_budget_correct", "duration_sec"]
+          "meal_count", "skipped_meals", "travel_min_per_day",
+          "hotel", "hotel_class", "hotel_km", "cheapest_km", "t7_reduction_percent",
+          "min_budget_try", "min_budget_correct", "skipped_meals_at_min", "duration_sec"]
+
+
+def skipped_meals(plan: dict) -> int:
+    # Saat ya da bütçe yüzünden plana konamayan öğün sayısı (varış/ayrılış saatinin hiç zaman
+    # bırakmadığı öğünler sayılmaz)
+    return sum("yemeği için" in w for w in plan.get("warnings", []))
+
+
+def travel_min_per_day(plan: dict) -> float:
+    days = [d for d in plan["days"] if d["stops"]]
+    legs = [s.get("transport") for d in days for s in d["stops"]] + \
+           [d.get("return_transport") for d in days]
+    return round(sum(tr["duration_min"] for tr in legs if tr) / max(len(days), 1), 1)
 
 
 def run(conn, data, provider, today: date) -> list[dict]:
@@ -94,9 +110,13 @@ def run(conn, data, provider, today: date) -> list[dict]:
             for e in errors:
                 print(f"  [{sc['name']}] {e}")
             r["stop_count"] = sum(len(d["stops"]) for d in plan["days"])
+            r["meal_count"] = sum(s.get("kind") == "meal" for d in plan["days"] for s in d["stops"])
+            r["skipped_meals"] = skipped_meals(plan)
+            r["travel_min_per_day"] = travel_min_per_day(plan)
             m = plan["metrics"]
             if plan["hotel"]:
                 r["hotel"] = plan["hotel"]["name"]
+                r["hotel_class"] = (plan.get("hotel_choice") or {}).get("group_name", "")
                 r["hotel_km"], r["cheapest_km"] = m["hotel_avg_distance_km"], m["cheapest_avg_distance_km"]
                 if m["hotel_avg_distance_km"] is not None and m["cheapest_avg_distance_km"]:
                     r["t7_reduction_percent"] = round(
@@ -104,8 +124,10 @@ def run(conn, data, provider, today: date) -> list[dict]:
         if plan["status"] == "insufficient_budget":
             need = plan["min_budget_try"]
             r["min_budget_try"] = need
-            ok_at = create_plan(conn, {**sc["inputs"], "budget_try": need}, provider=provider,
-                                city_data=data, log=False)["status"] == "ok"
+            at_min = create_plan(conn, {**sc["inputs"], "budget_try": need}, provider=provider,
+                                 city_data=data, log=False)
+            ok_at = at_min["status"] == "ok"
+            r["skipped_meals_at_min"] = skipped_meals(at_min) if ok_at else ""
             not_below = create_plan(conn, {**sc["inputs"], "budget_try": need - 10}, provider=provider,
                                     city_data=data, log=False)["status"] == "insufficient_budget"
             r["min_budget_correct"] = ok_at and not_below
@@ -128,6 +150,15 @@ def summary(rows: list[dict]) -> list[str]:
                      f"(hedef ≥ %20; {sum(1 for x in t7 if x >= 20)}/{len(t7)} senaryo hedefte)")
     if mins:
         lines.append(f"'En az X TL' mesajı doğru: {sum(bool(r['min_budget_correct']) for r in mins)}/{len(mins)}")
+    lines.append(f"Atlanan öğün (bütçe yeterliyken): {sum(r['skipped_meals'] or 0 for r in ok)} "
+                 f"/ {sum(r['meal_count'] or 0 for r in ok) + sum(r['skipped_meals'] or 0 for r in ok)} öğün (hedef 0)")
+    at_min = [r for r in mins if r["skipped_meals_at_min"] != ""]
+    if at_min:
+        lines.append(f"Tam 'en az X TL' bütçesiyle atlanan öğün: "
+                     f"{sum(r['skipped_meals_at_min'] for r in at_min)} (hedef 0)")
+    travel = [r["travel_min_per_day"] for r in ok if r["travel_min_per_day"] != ""]
+    if travel:
+        lines.append(f"Yolda geçen süre: gün başına ortalama {sum(travel) / len(travel):.0f} dk")
     if durations:
         lines.append(f"T1 — ortalama plan üretim süresi: {sum(durations) / len(durations):.3f} sn "
                      "(otel verisi önbellekten/demo kaynaktan)")

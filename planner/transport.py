@@ -92,14 +92,24 @@ def _leg(matrix: dict, src: dict, dst: dict, mode: str, settings: dict, crossing
 
 
 def choose_transport(src: dict, dst: dict, matrix: dict, settings: dict,
-                     crossings=None, people: int = 1, at=None, traffic=None) -> dict:
+                     crossings=None, people: int = 1, at=None, traffic=None,
+                     cheap: bool = False, taxi: bool = False) -> dict:
+    # cheap=True: taksi yerine her zaman toplu taşıma (para darken öğüne ya da otele dönüş için;
+    # planlayıcı önce normal seçimi dener, bütçe yetmezse bunu kullanır)
+    # taxi=True : toplu taşıma yerine taksi (para artınca uzun toplu taşıma yolları taksiye
+    # çevrilir; planner/improve.py upgrade_to_taxi). Yürüme mesafesi yine yürünür.
     walk = _leg(matrix, src, dst, "walk", settings, crossings)
     if walk["duration_min"] <= settings["walk_threshold_min"]:
         return {"mode": "walk", "duration_min": round(walk["duration_min"]), "fee_try": 0.0}
-    car = _leg(matrix, src, dst, "car", settings, crossings)
     factor = traffic_factor(traffic, *at) if at is not None else 1.0
-    taxi = {"mode": "taxi", "duration_min": round(car["duration_min"] * factor),
-            "fee_try": taxi_fare(car["distance_m"], settings, people)}
+    if cheap and settings.get("transit_fare_try"):
+        return transit_estimate(src, dst, settings, people, factor)
+    car = _leg(matrix, src, dst, "car", settings, crossings)
+    taxi_leg = {"mode": "taxi", "duration_min": round(car["duration_min"] * factor),
+                "fee_try": taxi_fare(car["distance_m"], settings, people)}
+    if taxi:
+        return taxi_leg
+    taxi = taxi_leg
     if not settings.get("transit_fare_try"):
         return taxi                                   # şehirde toplu taşıma tanımlı değil
     transit = transit_estimate(src, dst, settings, people, factor)
@@ -109,6 +119,8 @@ def choose_transport(src: dict, dst: dict, matrix: dict, settings: dict,
 
 
 def make_transport_fn(matrix: dict, settings: dict, crossings=None, traffic=None) -> TransportFn:
-    # Matrisi ve ayarları bir kez yükleyip `f(src, dst, people=1, at=None)` döndürür (planlayıcı için)
-    return lambda src, dst, people=1, at=None: choose_transport(
-        src, dst, matrix, settings, crossings, people, at=at, traffic=traffic)
+    # Matrisi ve ayarları bir kez yükleyip `f(src, dst, people=1, at=None, cheap=False, taxi=False)`
+    # döndürür (planlayıcı için)
+    return lambda src, dst, people=1, at=None, cheap=False, taxi=False: choose_transport(
+        src, dst, matrix, settings, crossings, people, at=at, traffic=traffic, cheap=cheap,
+        taxi=taxi)

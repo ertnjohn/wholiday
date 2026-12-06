@@ -242,15 +242,11 @@ def hotel_panel(plan: dict) -> None:
                     f"{try_amount(hotel['nightly_price_try'])} / gece")
         choice = plan.get("hotel_choice") or {}
         if choice.get("group_name"):
-            st.caption(f"🏷️ Otel sınıfı: **{choice['group_name']}** "
-                       f"({choice['group_count']} fiyat grubundan {choice['group']}.)")
-        cls = (f"bütçene göre {choice['group_name']} sınıfı oteller arasından"
+            rng = f" ({choice['group_range']})" if choice.get("group_range") else ""
+            st.caption(f"🏷️ Otel sınıfı: **{choice['group_name']}**{rng}")
+        cls = (f"bütçenin yettiği en iyi sınıf olan {choice['group_name']} oteller arasından"
                if choice.get("group_name") else "uygun oteller arasından")
-        if choice.get("reason") == "rating":
-            why = (f"{cls} puanı daha yüksek olan seçildi; rotaya en yakın seçenekten "
-                   f"ortalama {str(choice['extra_km']).replace('.', ',')} km uzakta")
-        else:
-            why = f"{cls} plandaki yerlere en yakın olan seçildi"
+        why = f"{cls} plandaki yerlere en yakın olan seçildi"
         why = why[0].upper() + why[1:]
         st.caption(f"Fiyat {minutes_ago_text(hotel['fetched_at'])} · {why}")
         st.button("Son fiyatı kontrol et", on_click=on_check_price)

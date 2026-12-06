@@ -14,9 +14,10 @@ def plan_limit(budget_try: float, margin: float = config.SAFETY_MARGIN) -> float
     return round(budget_try * (1 - margin), 2)
 
 
-def minimum_budget(cheapest_hotel_try: float, margin: float = config.SAFETY_MARGIN) -> float:
-    # "Bu tarihler için en az X TL gerekiyor": X = en ucuz otel / 0,85, 10 TL'ye yukarı yuvarlanır
-    return float(math.ceil(cheapest_hotel_try / (1 - margin) / 10) * 10)
+def minimum_budget(floor_try: float, margin: float = config.SAFETY_MARGIN) -> float:
+    # "Bu tarihler için en az X TL gerekiyor": X = taban / 0,85, 10 TL'ye yukarı yuvarlanır.
+    # Taban = en ucuz otel + bütün öğünler ve yolları (create_plan).
+    return float(math.ceil(floor_try / (1 - margin) / 10) * 10)
 
 
 def free_money(budget_try: float, total_try: float) -> float:

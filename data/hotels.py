@@ -11,8 +11,10 @@
 #
 # Sağlayıcının iki işi var:
 #   search(settings, giriş, çıkış, kişi)          -> şehrin otel listesi. SerpApi'de şehir
-#       ayarındaki her ilçe sorgusu (hotel_query, ";" ile ayrılmış) ayrı ve paralel aranır,
-#       sonuçlar tekilleştirilir. İstanbul: 6 ilçe x ~20 otel = 6 arama.
+#       ayarındaki her sorgu (hotel_query, ";" ile ayrılmış) ayrı ve paralel aranır,
+#       sonuçlar tekilleştirilir. İstanbul: 6 ilçe x ~20 otel + 1 arama pahalı 5 yıldızlı oteller
+#       = 7 arama. Sorgunun sonuna SerpApi Google Hotels filtreleri eklenebilir:
+#       "| hotel_class=5" yalnızca 5 yıldızlı, "| min_price=8000" gecelik 8.000 TL ve üstü.
 #   property_price(otel_id, giriş, çıkış, kişi)   -> tek otelin o tarihlerdeki fiyatı ya da None
 #       ("Son fiyatı kontrol et" için; 1 arama).
 #
@@ -66,15 +68,17 @@ class SerpApiProvider:
         return payload
 
     def _search_one(self, query: str, check_in: date, check_out: date, people: int) -> list[dict]:
+        text, extra = parse_hotel_query(query)
         payload = self._get({
             "engine": "google_hotels",
-            "q": query,
+            "q": text,
             "check_in_date": check_in.isoformat(),
             "check_out_date": check_out.isoformat(),
             "adults": people,
             "currency": "TRY",
             "gl": "tr",
             "hl": "tr",
+            **extra,
         })
         return parse_serpapi_properties(payload, _nights(check_in, check_out))
 
@@ -179,12 +183,41 @@ def parse_serpapi_property_price(payload: dict, hotel_id: str, nights: int) -> d
     }
 
 
+# Sorguya "| anahtar=değer" ile eklenebilen SerpApi filtreleri ve değer denetimleri
+#   hotel_class : yıldız (2–5; birden çoksa virgülle: 4,5)
+#   min_price   : gecelik en düşük fiyat (sorgunun para biriminde, TL)
+QUERY_FILTERS = {
+    "hotel_class": lambda vs: bool(vs) and set(vs) <= {"2", "3", "4", "5"},
+    "min_price": lambda vs: len(vs) == 1 and vs[0].isdigit() and int(vs[0]) > 0,
+}
+
+
+def parse_hotel_query(query: str) -> tuple[str, dict]:
+    # "İstanbul 5 yıldızlı oteller | hotel_class=5 | min_price=8000"
+    #   -> ("İstanbul 5 yıldızlı oteller", {"hotel_class": "5", "min_price": "8000"})
+    # Bilinmeyen filtre ya da geçersiz değer hata verir.
+    text, *parts = [x.strip() for x in query.split("|")]
+    extra = {}
+    for part in parts:
+        key, _, value = (x.strip() for x in part.partition("="))
+        values = [v.strip() for v in value.split(",") if v.strip()]
+        if key not in QUERY_FILTERS or not QUERY_FILTERS[key](values):
+            raise HotelSourceError(f"Otel sorgusunda geçersiz filtre: '{part}' ({query})")
+        extra[key] = ",".join(values)
+    if not text:
+        raise HotelSourceError(f"Otel sorgusu boş: '{query}'")
+    return text, extra
+
+
 def hotel_queries(settings: dict) -> list[str]:
     # city_settings.hotel_query noktalı virgülle ayrılmış birden çok sorgu olabilir
-    # (ör. "Kadıköy otelleri;Üsküdar otelleri;..."). Her sorgu ayrı bir aramadır.
+    # (ör. "Kadıköy otelleri;Üsküdar otelleri;...;... 5 yıldızlı oteller | hotel_class=5").
+    # Her sorgu ayrı bir aramadır. Filtreler burada denetlenir ki ayar hatası hemen görünsün.
     queries = [q.strip() for q in str(settings.get("hotel_query") or "").split(";") if q.strip()]
     if not queries:
         raise HotelSourceError("Şehir ayarlarında otel arama sorgusu (hotel_query) yok")
+    for q in queries:
+        parse_hotel_query(q)
     return queries
 
 
@@ -231,6 +264,15 @@ _DEMO_HOTELS = [
     ("Kuzguncuk Bostan Ev (demo)", 41.0360, 29.0320, 3400, 4.6, 120),
     ("Ataşehir City Otel (demo)", 40.9920, 29.1120, 2000, 4.1, 1100),
     ("Çamlıca Manzara Otel (demo)", 41.0240, 29.0580, 2500, 4.0, 270),
+    # 5 yıldızlı pahalı oteller (gerçekte "5 yıldızlı oteller | hotel_class=5" aramasından gelir)
+    ("Boğaz Sarayı Palace 5* (demo)", 41.0440, 29.0150, 18000, 4.8, 3100),
+    ("Nişantaşı Grand 5* (demo)", 41.0530, 28.9920, 11500, 4.7, 2600),
+    ("Şişli Sky Tower 5* (demo)", 41.0630, 28.9930, 8500, 4.6, 4800),
+    ("Pera Heritage 5* (demo)", 41.0330, 28.9750, 10500, 4.7, 1900),
+    ("Sultanahmet Imperial 5* (demo)", 41.0060, 28.9800, 13000, 4.8, 2200),
+    ("Moda Marina 5* (demo)", 40.9840, 29.0300, 8000, 4.5, 1500),
+    ("Kıyı Köşkü Saray 5* (demo)", 41.0450, 29.0180, 26000, 4.9, 2700),
+    ("Yalı Bosphorus Residence 5* (demo)", 41.0410, 29.0080, 38000, 4.9, 1800),
 ]
 
 
@@ -253,8 +295,9 @@ class DemoProvider:
         dlon = settings["center_lon"] - 28.9784 if settings["city"] != "istanbul" else 0
         for i, (name, lat, lon, base, rating, reviews) in enumerate(_DEMO_HOTELS):
             hotel_id = f"demo-{settings['city']}-{i:02d}"
-            # Otelin bazı tarihlerde dolu olması (gerçekçi olsun diye)
-            if _noise(hotel_id, check_in, "full") < 0.08:
+            # Otelin bazı tarihlerde dolu olması (gerçekçi olsun diye). 5 yıldızlı demo oteller
+            # dolu sayılmaz: üst sınıflarda az otel var, zengin senaryo her tarihte denenebilsin.
+            if "5*" not in name and _noise(hotel_id, check_in, "full") < 0.08:
                 continue
             total = 0.0
             for k in range(nights):
@@ -304,7 +347,8 @@ def get_provider(name: str | None = None):
 def _main() -> int:
     # B1 doğrulaması: arama yapıp koordinat ve TL fiyatın gelip gelmediğini gösterir.
     #     python -m data.hotels --check               # ilk ilçe sorgusu (1 arama)
-    #     python -m data.hotels --check --all         # tüm ilçe sorguları (İstanbul'da 6 arama)
+    #     python -m data.hotels --check --all         # tüm sorgular (İstanbul'da 7 arama)
+    #     python -m data.hotels --check --luxury      # yalnızca filtreli (5 yıldızlı) sorgu (1 arama)
     #     python -m data.hotels --check --property    # + ilk otelin tek otel fiyatı (1 arama daha)
     import argparse
     import csv
@@ -312,7 +356,9 @@ def _main() -> int:
     from pathlib import Path
     p = argparse.ArgumentParser(description="Otel kaynağını dener (kota harcar)")
     p.add_argument("--check", action="store_true")
-    p.add_argument("--all", action="store_true", help="şehrin tüm ilçe sorgularını ara")
+    p.add_argument("--all", action="store_true", help="şehrin tüm sorgularını ara")
+    p.add_argument("--luxury", action="store_true",
+                   help="yalnızca filtreli sorguyu ara (ör. 5 yıldızlı oteller)")
     p.add_argument("--property", action="store_true", help="tek otel fiyatı aramasını da dene")
     p.add_argument("--city", default="istanbul")
     p.add_argument("--days-ahead", type=int, default=14)
@@ -326,7 +372,13 @@ def _main() -> int:
     settings = {"city": a.city, "hotel_query": row["hotel_query"],
                 "center_lat": float(row["center_lat"]), "center_lon": float(row["center_lon"])}
     queries = hotel_queries(settings)
-    if not a.all:
+    if a.luxury:
+        queries = [q for q in queries if parse_hotel_query(q)[1]][:1]
+        if not queries:
+            print("Şehir ayarlarında filtreli (ör. hotel_class=5) sorgu yok", file=sys.stderr)
+            return 1
+        settings["hotel_query"] = queries[0]
+    elif not a.all:
         settings["hotel_query"] = queries[0]
         queries = queries[:1]
     check_in = date.today() + timedelta(days=a.days_ahead)
@@ -339,9 +391,9 @@ def _main() -> int:
         return 1
     print(f"Kaynak: {provider.name} · sorgular: {', '.join(queries)}")
     print(f"{len(hotels)} tekil otel (koordinatı ve fiyatı tam olanlar)")
-    for h in sorted(hotels, key=lambda h: h["total_price_try"])[:5]:
-        print(f"  {h['name']}: {h['total_price_try']:.0f} TL (2 gece), "
-              f"konum {h['lat']:.4f}, {h['lon']:.4f}")
+    for h in sorted(hotels, key=lambda h: h["total_price_try"])[:20 if a.luxury else 5]:
+        print(f"  {h['name']}: {h['total_price_try']:.0f} TL (2 gece, gecelik "
+              f"{h['nightly_price_try']:.0f}), konum {h['lat']:.4f}, {h['lon']:.4f}")
     if a.property and hotels:
         h = hotels[0]
         try:

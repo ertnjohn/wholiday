@@ -8,7 +8,8 @@
 #   * düğüm veritabanında var mı, aynı yer iki kez var mı
 #   * durak o gün o saatte açık mı, ziyaret süresi doğru mu
 #   * durak günün planlama penceresi içinde mi (varış/ayrılış tamponları dahil)
-#   * iki durak arası ulaşım süre matrisiyle tutarlı mı, saatler çakışıyor mu
+#   * iki durak arası ulaşım süre matrisiyle tutarlı mı (normal, ucuz ya da taksi seçimi),
+#     saatler çakışıyor mu
 #   * otel varsa: günün ilk durağına otelden ve gün sonunda otele dönüş yolu var mı, doğru mu,
 #     otele dönüş gün bitmeden oluyor mu
 #   * yemek durakları yemek mekânı mı, öğün penceresinde mi başlıyor
@@ -93,7 +94,9 @@ def validate_plan(plan: dict, data: CityData, people: int | None = None) -> list
                     errors.append(f"{label}: ulaşım bilgisi eksik"
                                   + (" (otelden çıkış)" if prev is None else ""))
                     got = expected
-                elif not same_leg(got, expected):
+                elif not any(same_leg(got, alt) for alt in (expected, data.transport_fn(
+                        origin, n, people, at=(weekday, ready), cheap=True), data.transport_fn(
+                        origin, n, people, at=(weekday, ready), taxi=True))):
                     errors.append(f"{label}: ulaşım süre matrisiyle tutarsız")
                 if start < ready + got["duration_min"]:
                     errors.append(f"{label}: önceki noktadan yetişilemiyor (saat çakışması)")
@@ -125,7 +128,9 @@ def validate_plan(plan: dict, data: CityData, people: int | None = None) -> list
             if ret is None:
                 errors.append(f"{day['date']}: otele dönüş yolu eksik")
                 ret = expected
-            elif not same_leg(ret, expected):
+            elif not any(same_leg(ret, alt) for alt in (expected, data.transport_fn(
+                    prev, base, people, at=(weekday, prev_end), cheap=True), data.transport_fn(
+                    prev, base, people, at=(weekday, prev_end), taxi=True))):
                 errors.append(f"{day['date']}: otele dönüş süre matrisiyle tutarsız")
             if day["date"] in windows and prev_end + ret["duration_min"] > windows[day["date"]][1]:
                 errors.append(f"{day['date']}: otele dönüş günün planlama aralığını aşıyor")

@@ -29,10 +29,6 @@ from data.database import DNA
 from llm.client import LLMClient, LLMUnavailable, extract_json
 from llm.review_summary import recent_reviews
 
-DNA_TR = {"nature": "doğa", "history": "tarih", "adventure": "macera",
-          "relaxation": "dinlenme", "crowd": "kalabalık"}
-
-
 def _serpapi(params: dict) -> dict:
     key = config.get_secret("SERPAPI_API_KEY")
     if not key:

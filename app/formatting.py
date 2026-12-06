@@ -16,13 +16,6 @@ DNA_LABELS = {
     "crowd": ("Kalabalık", "1 = sakin yerler, 5 = canlı ve kalabalık yerler"),
 }
 
-STATUS_TEXT = {
-    "insufficient_budget": "Bütçe yetersiz",
-    "no_hotels": "Otel bulunamadı",
-    "hotel_error": "Otel bilgisi alınamadı",
-}
-
-
 def try_amount(value: float | None) -> str:
     # 12345.6 -> "12.346 TL"
     if value is None:

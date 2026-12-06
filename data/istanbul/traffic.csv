@@ -1,0 +1,24 @@
+# Trafik katsayısı: o saatte yolda geçen süre / trafiksiz süre.
+# Taksi süresi bu katsayıyla çarpılır (ücret değişmez, taksi km'ye göre sayar). Toplu taşımada
+# hat verisi olmadığı için yolun yarısı trafiğe açık sayılır: yol süresi x (1 + (katsayı - 1) x 0,5);
+# durağa yürüme, bekleme, yaka değiştirme ve yürüme süreleri etkilenmez (planner/transport.py).
+# Değerler TAHMİNDİR; TomTom Trafik Endeksi İstanbul 2025 ortalamasına (%62 sıkışıklık,
+# yoğun saatte ~21 km/sa) göre ayarlanmıştır. day_type: weekday (Pzt-Per), friday, saturday, sunday.
+# Aralık [start_time, end_time); tabloda olmayan saatler için katsayı 1,0.
+city,day_type,start_time,end_time,factor
+istanbul,weekday,00:00,10:00,1.6
+istanbul,weekday,10:00,16:00,1.3
+istanbul,weekday,16:00,20:00,1.8
+istanbul,weekday,20:00,24:00,1.3
+istanbul,friday,00:00,10:00,1.6
+istanbul,friday,10:00,16:00,1.4
+istanbul,friday,16:00,20:00,2.0
+istanbul,friday,20:00,24:00,1.5
+istanbul,saturday,00:00,10:00,1.1
+istanbul,saturday,10:00,16:00,1.3
+istanbul,saturday,16:00,20:00,1.5
+istanbul,saturday,20:00,24:00,1.4
+istanbul,sunday,00:00,10:00,1.0
+istanbul,sunday,10:00,16:00,1.2
+istanbul,sunday,16:00,20:00,1.4
+istanbul,sunday,20:00,24:00,1.2

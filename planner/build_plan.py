@@ -35,10 +35,14 @@
 # denenir; o gün o saatte açık olan, kapanmadan ve (otele dönüş dahil) gün bitmeden
 # ziyareti biten, bütçeye sığan adaylar içinden "değer" en yüksek olan seçilir:
 #     değer = uygunluk - LAMBDA x (yol + bekleme saati) - MU x (maliyet / 1000 TL)
-# Öğünler: öğle ve akşam yemeği penceresine gelindiğinde yalnızca yemek mekânları aday olur;
-# yemek penceresinden önceki duraklar, yemeğe yetişilecek şekilde seçilir.
-# Birkaç farklı LAMBDA/MU denenir; şu değeri en yüksek plan döndürülür:
+#     (kümeleme açıksa: - RHO x o günün bölge merkezine uzaklık km)
+# Öğünler önceliklidir: öğle ve akşam yemeği penceresine gelindiğinde yalnızca yemek mekânları
+# aday olur; kalan öğünlerin parası (her biri farklı en ucuz restoranda) baştan ayrılır ve
+# hiçbir gezi yeri bir öğünü kaçırtamaz.
+# Günlere bölme: en uygun yerler gün sayısı kadar bölgeye ayrılır (day_centers).
+# Birkaç farklı LAMBDA/MU/RHO denenir; şu değeri en yüksek plan seçilir:
 #     toplam uygunluk - TRAVEL_PENALTY x yolda geçen saat - TAXI_PENALTY x (taksi / 1000 TL)
+# Seçilen plan yerel aramayla iyileştirilir (planner/improve.py).
 from __future__ import annotations
 
 import sqlite3
@@ -58,10 +62,14 @@ TRIALS: Sequence[tuple[float, float]] = (
     (0.05, 0.0), (0.1, 0.0), (0.2, 0.0), (0.4, 0.0),
     (0.1, 0.3), (0.2, 0.3), (0.2, 0.6), (0.4, 0.6), (0.2, 1.0), (0.4, 1.0),
 )
+# Günlere bölme (kümeleme) ağırlıkları: gezi yerinin o günün bölge merkezine her km uzaklığı
+# için değerden düşülen ceza. 0 = kümeleme yok; en iyi sonucu veren deneme seçilir.
+CLUSTER_WEIGHTS: Sequence[float] = (0.0, 0.03, 0.06)
+CLUSTER_CANDIDATES_PER_DAY = 8   # bölge merkezleri, gün başına bu kadar en uygun yerden çıkarılır
 MIN_SCORE = 0.25        # bunun altındaki gezi yerleri hiç önerilmez (yemek mekânları hariç)
 MIN_DAY_WINDOW = 30     # dakika; daha kısa günler boş geçilir
 MAX_STOPS_PER_DAY = 6   # yorucu olmasın diye günlük gezi durağı sınırı (yemekler hariç)
-TRAVEL_PENALTY = 0.15   # denemeler karşılaştırılırken yolda geçen her saat için ceza
+TRAVEL_PENALTY = 0.3    # denemeler karşılaştırılırken yolda geçen her saat için ceza
 TAXI_PENALTY = 0.10     # denemeler karşılaştırılırken her 1000 TL taksi için ceza
 COST_UNIT_TRY = 1000.0  # MU'nun ölçeği
 MEAL_LEAD_MIN = 30      # yemek penceresi açılmadan bu kadar önce yemek moduna geçilir
@@ -166,6 +174,64 @@ def needed_meals(data: CityData, start: int, end: int) -> list[str]:
     return out
 
 
+def leg_reserve(data: CityData, people: int) -> float:
+    # Bir yolculuk için ayrılan para: toplu taşıma bileti + bir aktarma (kişi başı). Para darken
+    # planlayıcı taksi yerine toplu taşımaya geçtiği için bir yolculuk bundan pahalıya gelmez.
+    s = data.settings
+    return (s.get("transit_fare_try", 0) + s.get("transit_transfer_fare_try", 0)) * people
+
+
+def cheapest_meal_fees(restaurants: Iterable[dict], meals: Sequence[str]) -> float:
+    # Verilen öğün listesi (ör. ['lunch', 'dinner', 'lunch']) için kişi başı en az yemek parası.
+    # Her restoran planda en fazla BİR kez kullanılabildiği için öğünlere birbirinden farklı
+    # restoranlar atanır. Ucuzdan pahalıya gidilir; bir restoran, öğünlerin hepsi hâlâ
+    # doldurulabiliyorsa alınır (yalnızca öğle / yalnızca akşam / ikisi de). Bu açgözlü seçim
+    # bu yapıdaki atama probleminde en ucuz sonucu verir.
+    need = {"lunch": sum(m == "lunch" for m in meals), "dinner": sum(m == "dinner" for m in meals)}
+    total_slots = need["lunch"] + need["dinner"]
+    taken = {"lunch": 0, "dinner": 0, "both": 0}
+    total = 0.0
+    for r in sorted(restaurants, key=lambda r: r["fee_try"]):
+        if sum(taken.values()) >= total_slots:
+            break
+        kind = r.get("meal")
+        if kind not in taken:
+            continue
+        if kind in need and taken[kind] >= need[kind]:
+            continue
+        taken[kind] += 1
+        total += r["fee_try"]
+    return total
+
+
+def trip_meals(data: CityData, arrival, departure) -> list[list[str]]:
+    # Her gün için plana konması gereken öğünler (kısa günler boş)
+    out = []
+    for _, s, e in day_windows(_to_datetime(arrival), _to_datetime(departure), data.settings):
+        out.append(needed_meals(data, s, e) if e - s >= MIN_DAY_WINDOW else [])
+    return out
+
+
+def hotel_legs_budget(data: CityData, arrival, departure, people: int = 1) -> float:
+    # Otel varsa her aktif gün için otelden çıkış ve otele dönüş yolu
+    windows = day_windows(_to_datetime(arrival), _to_datetime(departure), data.settings)
+    return round(2 * leg_reserve(data, people) * sum(e - s >= MIN_DAY_WINDOW for _, s, e in windows), 2)
+
+
+def minimum_meal_budget(data: CityData, arrival, departure, people: int = 1,
+                        with_hotel: bool = True) -> float:
+    # Gezinin bütün öğünleri (her öğün farklı bir restoranda, her birine bir yolculukla) ve otel
+    # varsa her günün otelden çıkış/dönüş yolu için gereken en az para. Öğünler zorunludur:
+    # bütçe buna yetmiyorsa plan kurulmaz, "en az X TL" denir.
+    meals = [m for day in trip_meals(data, arrival, departure) for m in day]
+    restaurants = [n for n in data.nodes if n.get("meal")]
+    total = (cheapest_meal_fees(restaurants, meals) * people
+             + len(meals) * leg_reserve(data, people))
+    if with_hotel:
+        total += hotel_legs_budget(data, arrival, departure, people)
+    return round(total, 2)
+
+
 class _Trial:
     # Tek bir LAMBDA/MU denemesinin durumu
     def __init__(self, data, scores, meal_scores, budget, people, lam, mu, base):
@@ -179,24 +245,76 @@ class _Trial:
         self.travel_min = 0.0
         self.warnings: list[str] = []
         # Gelecek öğünler için ayrılan para: kalan her öğün için o öğüne uygun en ucuz
-        # yemek mekânının ücreti. Böylece ilk günlerde pahalı yerlere harcanıp sonraki
-        # günlerin yemeklerine para kalmaması önlenir.
-        self.cheapest_meal = {
-            m: min((n["fee_try"] for n in self.meal_nodes if n["meal"] in (m, "both")), default=0.0)
-            * people for m in MEALS}
+        # yemek mekânının ücreti + oraya bir toplu taşıma yolculuğu (bilet + aktarma).
+        # Sonraki günlerin otelden çıkış ve otele dönüş yolları için de pay ayrılır
+        # (build_plan her günden önce kalan gün sayısını yazar). Böylece para önce gezi
+        # yerlerine ve yollara harcanıp öğünlere yetmemezlik olmaz (öğünler önceliklidir).
+        # Her restoran en fazla bir kez kullanılabildiği için pay, henüz gidilmemiş FARKLI
+        # restoranların en ucuzlarıyla hesaplanır (cheapest_meal_fees).
+        self.day_leg = leg_reserve(data, people)
+        self.meal_nodes.sort(key=lambda n: n["fee_try"])
         self.meals_left: list[str] = []
+        self.future_day_legs = 0
+        self.pending_today: list[str] = []
+        self._reserve_cache: dict = {}
+        self.meal_cap = None            # yemek ücretleri için üst sınır (TL) | None
+        self.cap_on = True              # öğün payla bulunamazsa pay geçici olarak kapatılır
+        self.rho = 0.0                  # bölge merkezine uzaklık cezası (km başına)
+        self.center = None              # bugünün bölge merkezi (enlem, boylam) | None
 
     def meal_reserve(self, skip_one: str | None = None) -> float:
-        # Kalan öğünler için ayrılması gereken para (skip_one: şu an planlanan öğün hariç)
+        # Kalan öğünler için ayrılması gereken para (skip_one: şu an planlanan öğün hariç):
+        # her öğün için gidilmemiş farklı bir restoran + oraya bir yolculuk; sonraki günlerin
+        # otel yolları
         left = list(self.meals_left)
         if skip_one in left:
             left.remove(skip_one)
-        return sum(self.cheapest_meal[m] for m in left)
+        return (self.meal_fee_reserve(skip_one) + len(left) * self.day_leg
+                + self.future_day_legs * self.day_leg)
+
+    def meal_fee_reserve(self, skip_one: str | None = None) -> float:
+        # Kalan öğünlerin yalnızca yemek ücreti payı (gidilmemiş farklı en ucuz restoranlar)
+        key = (len(self.visited), self.meals_left.count("lunch"), self.meals_left.count("dinner"),
+               skip_one)
+        if key not in self._reserve_cache:
+            left = list(self.meals_left)
+            if skip_one in left:
+                left.remove(skip_one)
+            free = (r for r in self.meal_nodes if r["node_id"] not in self.visited)
+            self._reserve_cache[key] = cheapest_meal_fees(free, left) * self.people
+        return self._reserve_cache[key]
+
+    def meal_fits_cap(self, entry: float, meal: str) -> bool:
+        # Yemek payı (meal_cap) varsa: bu öğün + kalan öğünlerin en ucuz payı payı aşmamalı
+        if self.meal_cap is None or not self.cap_on:
+            return True
+        return (self.spent["meal_try"] + entry + self.meal_fee_reserve(skip_one=meal)
+                <= self.meal_cap + 1e-6)
+
+    def return_money(self, back: dict | None, meal: str | None) -> float:
+        # Gün sonunda otele dönüş için ayrılan para. Bu durak günün son öğününden sonra ise
+        # dönüş buradan olur (gerçek ücret); bugün hâlâ öğün varsa dönüş son restorandan olacağı
+        # için bir yolculuk payı ayrılır.
+        if not self.base:
+            return 0.0
+        today_left = list(self.pending_today)
+        if meal in today_left:
+            today_left.remove(meal)
+        if today_left:
+            return self.day_leg
+        return back["fee_try"] if back else 0.0
 
     def spent_total(self) -> float:
         return sum(self.spent.values())
 
-    def _evaluate(self, n, current, t, end, weekday, meal=None, deadline=None, leave=None):
+    def _go(self, src, dst, when, cheap=False):
+        # Ulaşım ayağı; cheap=True ise taksi yerine toplu taşıma (para darken öğün ve dönüş için)
+        if cheap:
+            return self.data.transport_fn(src, dst, self.people, at=when, cheap=True)
+        return self.data.transport_fn(src, dst, self.people, at=when)
+
+    def _evaluate(self, n, current, t, end, weekday, meal=None, deadline=None, leave=None,
+                  cheap=False):
         # Adayı dener; uygunsa (değer, ayrıntılar) döner, değilse None.
         # leave: önceki yerden çıkış saati (trafik katsayısı için; yemek beklerken t ileri alınsa
         # da yola çıkış saati önceki durağın bitişi sayılır, doğrulama da böyle hesaplar)
@@ -204,7 +322,7 @@ class _Trial:
         if window is None:
             return None
         depart = t if leave is None else leave
-        tr = self.data.transport_fn(current, n, self.people, at=(weekday, depart)) if current else None
+        tr = self._go(current, n, (weekday, depart), cheap) if current else None
         travel = tr["duration_min"] if tr else 0
         begin = max(t + travel, window[0])
         if meal:
@@ -217,19 +335,69 @@ class _Trial:
             return None
         if deadline is not None and finish > deadline:
             return None                    # sonraki yemeğe yetişilemez
-        back = (self.data.transport_fn(n, self.base, self.people, at=(weekday, finish))
-                if self.base else None)
+        back = self._go(n, self.base, (weekday, finish), cheap) if self.base else None
         if finish + (back["duration_min"] if back else 0) > end:
             return None                    # gün bitmeden (otele dönüş dahil) bitmiyor
         entry = n["fee_try"] * self.people
+        if meal and not self.meal_fits_cap(entry, meal):
+            return None                    # yemek payını aşıyor
         leg_fee = tr["fee_try"] if tr else 0.0
-        back_fee = back["fee_try"] if back else 0.0
+        back_fee = self.return_money(back, meal)
         reserve = self.meal_reserve(skip_one=meal)
         if self.spent_total() + entry + leg_fee + back_fee + reserve > self.budget + 1e-6:
             return None                    # bütçeyi (ya da sonraki öğünlerin payını) aşıyor
         score = (self.meal_scores if meal else self.scores)[n["node_id"]]
         value = score - self.lam * (begin - t) / 60 - self.mu * (entry + leg_fee) / COST_UNIT_TRY
+        if self.center is not None and not meal and self.rho:
+            value -= self.rho * haversine_m(*self.center, *node_point(n)) / 1000
         return value, (n, tr, begin, finish, entry, score)
+
+    def _meal_reachable(self, n, finish, meal, weekday, end, spent_extra) -> bool:
+        # Öğün önceliği: n gezildikten sonra (finish) sıradaki öğün için gerçekten gidilebilecek
+        # en az bir restoran kalıyor mu? Restoran açık olmalı, öğün penceresinde başlamalı,
+        # yemekten sonra gün bitmeden otele dönülebilmeli ve parası (yolu dahil) kalmalı.
+        # Böylece hiçbir gezi yeri bir öğünü kaçırtamaz.
+        ms, me = self.data.meal_window(meal)
+        money = (self.budget - self.spent_total() - spent_extra
+                 - self.meal_reserve(skip_one=meal) + 1e-6)
+        for r in self.meal_nodes:
+            if r["node_id"] in self.visited or r["meal"] not in (meal, "both"):
+                continue
+            window = self.data.opening(r["node_id"], weekday)
+            if window is None:
+                continue
+            for cheap in (False, True):
+                tr = self._go(n, r, (weekday, finish), cheap)
+                begin = max(finish + tr["duration_min"], window[0], ms)
+                done = begin + r["visit_duration_min"]
+                if begin > me or done > window[1]:
+                    continue
+                back = self._go(r, self.base, (weekday, done), cheap) if self.base else None
+                if done + (back["duration_min"] if back else 0) > end:
+                    continue
+                cost = r["fee_try"] * self.people + tr["fee_try"] + self.return_money(back, meal)
+                if cost <= money:
+                    return True
+        return False
+
+    def _meal_fits_day(self, meal, weekday, start, end) -> bool:
+        # Varış/ayrılış saatlerine göre bu öğüne o gün hiç zaman var mı (otelden çıkıp yiyip
+        # gün bitmeden otele dönülebilen en az bir açık restoran)? Yoksa öğün "eksik" sayılmaz.
+        ms, me = self.data.meal_window(meal)
+        for r in self.meal_nodes:
+            if r["meal"] not in (meal, "both"):
+                continue
+            window = self.data.opening(r["node_id"], weekday)
+            if window is None:
+                continue
+            go = self._go(self.base, r, (weekday, start))
+            begin = max(start + go["duration_min"], window[0], ms)
+            done = begin + r["visit_duration_min"]
+            if begin > me or done > window[1]:
+                continue
+            if done + self._go(r, self.base, (weekday, done))["duration_min"] <= end:
+                return True
+        return False
 
     def _add_leg(self, tr):
         if tr:
@@ -246,6 +414,15 @@ class _Trial:
         current, t = self.base, start
         leave = start
         pending = needed_meals(self.data, start, end)
+        self.pending_today = pending              # aynı liste: öğün eklendikçe/atlandıkça güncel
+        if self.base:
+            for m in list(pending):
+                if not self._meal_fits_day(m, weekday, start, end):
+                    pending.remove(m)
+                    if m in self.meals_left:
+                        self.meals_left.remove(m)
+                    self.warnings.append(f"{day.isoformat()}: {MEAL_TR[m]} plana konmadı; varış "
+                                         "ya da ayrılış saati yemeğe zaman bırakmıyor.")
         sight_count = 0
         while True:
             due = next((m for m in pending if t >= self.data.meal_window(m)[0] - MEAL_LEAD_MIN), None)
@@ -255,10 +432,18 @@ class _Trial:
             if due:
                 pool = [n for n in self.meal_nodes if n["node_id"] not in self.visited
                         and n["meal"] in (due, "both")]
-                for n in pool:
-                    r = self._evaluate(n, current, t, end, weekday, meal=due, leave=leave)
-                    if r and (best is None or r[0] > best[0]):
-                        best = r
+                # Önce yemek payı içinde, para darsa taksi yerine toplu taşımayla; yine olmuyorsa
+                # öğün paydan önemli olduğu için pay aşılarak (bütçe yine aşılmaz)
+                for cheap, cap_on in ((False, True), (True, True), (False, False), (True, False)):
+                    self.cap_on = cap_on
+                    for n in pool:
+                        r = self._evaluate(n, current, t, end, weekday, meal=due, leave=leave,
+                                           cheap=cheap)
+                        if r and (best is None or r[0] > best[0]):
+                            best = r
+                    if best is not None:
+                        break
+                self.cap_on = True
                 if best is None:
                     pending.remove(due)
                     if due in self.meals_left:
@@ -273,12 +458,23 @@ class _Trial:
                 if pending:
                     # Sıradaki yemeğe, penceresi kapanmadan yetişilecek şekilde bitmeli
                     deadline = self.data.meal_window(pending[0])[1] - MEAL_SLACK_MIN
+                options = []
                 for n in self.sights:
                     if n["node_id"] in self.visited:
                         continue
                     r = self._evaluate(n, current, t, end, weekday, deadline=deadline, leave=leave)
-                    if r and (best is None or r[0] > best[0]):
+                    if r:
+                        options.append(r)
+                # En değerliden başlayarak, sonrasında sıradaki öğüne yetişilebilen ilk yer seçilir
+                # (öğünler gezi yerlerinden önceliklidir)
+                options.sort(key=lambda r: r[0], reverse=True)
+                for r in options:
+                    n, tr, _, finish, entry, _ = r[1]
+                    if not pending or self._meal_reachable(
+                            n, finish, pending[0], weekday, end,
+                            entry + (tr["fee_try"] if tr else 0.0)):
                         best = r
+                        break
                 if best is None:
                     if pending:
                         # Uygun gezi yeri kalmadı ama yemek var: yemek moduna geç
@@ -308,7 +504,9 @@ class _Trial:
             leave = finish
         ret, back_time = None, None
         if stops and self.base:
-            ret = self.data.transport_fn(current, self.base, self.people, at=(weekday, t))
+            ret = self._go(current, self.base, (weekday, t))
+            if self.spent_total() + ret["fee_try"] > self.budget + 1e-6:
+                ret = self._go(current, self.base, (weekday, t), cheap=True)   # para darsa
             self._add_leg(ret)
             back_time = _hhmm(t + ret["duration_min"])
         return {"date": day.isoformat(), "stops": stops, "return_transport": ret,
@@ -321,11 +519,65 @@ class _Trial:
                 "travel_min": round(self.travel_min), "warnings": list(self.warnings)}
 
 
+def node_point(n: dict) -> tuple[float, float]:
+    # Düğümün temsil noktası (tip 2'de başlangıç ile bitişin ortası)
+    return (n["start_lat"] + n["end_lat"]) / 2, (n["start_lon"] + n["end_lon"]) / 2
+
+
+def day_centers(data: CityData, scores: dict, windows) -> list:
+    # Günlere bölme (kümeleme): en uygun gezi yerleri, aktif gün sayısı kadar bölgeye ayrılır
+    # (puan ağırlıklı k-ortalamalar). Her güne bir bölge merkezi düşer; planlayıcı o gün
+    # merkezden uzak yerleri cezalandırır. Böylece birbirine yakın yerler aynı güne toplanır.
+    # Uzun günlere toplam puanı yüksek bölgeler verilir. Döner: her pencere için merkez | None
+    active = [i for i, (_, s, e) in enumerate(windows) if e - s >= MIN_DAY_WINDOW]
+    k = len(active)
+    if k == 0 or not scores:
+        return [None] * len(windows)
+    nodes = {n["node_id"]: n for n in data.nodes}
+    top = sorted(scores, key=lambda nid: (-scores[nid], nid))[:CLUSTER_CANDIDATES_PER_DAY * k]
+    pts = [(node_point(nodes[nid]), scores[nid]) for nid in top]
+    # Başlangıç merkezleri: en uygun yer, sonra seçilmişlere en uzak olanlar (deterministik)
+    centers = [pts[0][0]]
+    while len(centers) < min(k, len(pts)):
+        far = max(pts, key=lambda p: min(haversine_m(*p[0], *c) for c in centers) * p[1])
+        centers.append(far[0])
+    groups = []
+    for _ in range(15):
+        groups = [[] for _ in centers]
+        for p, w in pts:
+            j = min(range(len(centers)), key=lambda j: haversine_m(*p, *centers[j]))
+            groups[j].append((p, w))
+        new = [(sum(p[0] * w for p, w in g) / sum(w for _, w in g),
+                sum(p[1] * w for p, w in g) / sum(w for _, w in g)) if g else c
+               for g, c in zip(groups, centers)]
+        if new == centers:
+            break
+        centers = new
+    weight = [sum(w for _, w in g) for g in groups]
+    order = sorted(range(len(centers)), key=lambda j: -weight[j])
+    days_by_len = sorted(active, key=lambda i: -(windows[i][2] - windows[i][1]))
+    out = [None] * len(windows)
+    for rank, i in enumerate(days_by_len):
+        out[i] = centers[order[rank % len(order)]]
+    return out
+
+
+def plan_key(plan: dict) -> tuple:
+    # Denemeleri karşılaştırma ölçüsü: toplam uygunluk - yol ve taksi cezası; eşitse ucuz olan
+    return (round(plan["total_score"]
+                  - TRAVEL_PENALTY * plan["travel_min"] / 60
+                  - TAXI_PENALTY * plan["cost"]["taxi_try"] / COST_UNIT_TRY, 6),
+            -plan["cost"]["total_try"])
+
+
 def build_plan(profile, sightseeing_budget: float, arrival, departure,
                exclude: Iterable[str] = (), *, city: str | None = None, people: int = 1,
                data: CityData | None = None, conn: sqlite3.Connection | None = None,
-               base: dict | None = None) -> dict:
+               base: dict | None = None, improve: bool = True,
+               meal_cap: float | None = None) -> dict:
     # Gezi planı kurar. `data` verilmezse `city` için veritabanından yüklenir.
+    # improve=True ise açgözlü plan, yerel aramayla iyileştirilir (planner/improve.py).
+    # meal_cap: yemek ücretlerinin toplamı için üst sınır (bütçe payı); None = sınır yok.
     p = normalize_profile(profile)
     arrival, departure = _to_datetime(arrival), _to_datetime(departure)
     if departure <= arrival:
@@ -347,21 +599,34 @@ def build_plan(profile, sightseeing_budget: float, arrival, departure,
                    if n["node_id"] not in exclude and n.get("meal")}
     windows = day_windows(arrival, departure, data.settings)
 
-    # Her ağırlık çifti için ayrı plan kurulur; toplam puandan yol ve taksi cezası düşülür,
-    # eşitlikte daha ucuz olan seçilir
+    centers = day_centers(data, scores, windows)
+
+    # Her ağırlık üçlüsü (zaman, para, bölge) için ayrı plan kurulur; toplam puandan yol ve taksi
+    # cezası düşülür, eşitlikte daha ucuz olan seçilir
     best = None
-    for lam, mu in TRIALS:
-        trial = _Trial(data, scores, meal_scores, sightseeing_budget, people, lam, mu, base)
-        trial.meals_left = [m for _, s, e in windows if e - s >= MIN_DAY_WINDOW
-                            for m in needed_meals(data, s, e)]
-        candidate = trial.result([trial.plan_day(*w) for w in windows])
-        key = (round(candidate["total_score"]
-                     - TRAVEL_PENALTY * candidate["travel_min"] / 60
-                     - TAXI_PENALTY * candidate["cost"]["taxi_try"] / COST_UNIT_TRY, 6),
-               -candidate["cost"]["total_try"])
-        if best is None or key > best[0]:
-            best = (key, candidate)
+    for rho in CLUSTER_WEIGHTS:
+        for lam, mu in TRIALS:
+            trial = _Trial(data, scores, meal_scores, sightseeing_budget, people, lam, mu, base)
+            trial.rho = rho
+            trial.meal_cap = meal_cap
+            trial.meals_left = [m for _, s, e in windows if e - s >= MIN_DAY_WINDOW
+                                for m in needed_meals(data, s, e)]
+            active = [e - s >= MIN_DAY_WINDOW for _, s, e in windows]
+            days = []
+            for i, w in enumerate(windows):
+                trial.future_day_legs = 2 * sum(active[i + 1:]) if base else 0
+                trial.center = centers[i]
+                days.append(trial.plan_day(*w))
+            candidate = trial.result(days)
+            key = plan_key(candidate)
+            if best is None or key > best[0]:
+                best = (key, candidate)
     plan = best[1]
+    if improve and any(d["stops"] for d in plan["days"]):
+        from planner.improve import improve_plan
+        plan = improve_plan(plan, sightseeing_budget, windows, data=data, scores=scores,
+                            meal_scores=meal_scores, people=people, base=base,
+                            travel_penalty=TRAVEL_PENALTY, meal_cap=meal_cap)
 
     if not any(d["stops"] for d in plan["days"]):
         plan["warnings"].append(
@@ -572,15 +837,6 @@ def _replan_day(days: list[dict], di: int, profile: dict, sightseeing_budget: fl
         if best is None or key > best[0]:
             best = (key, result)
     return best[1] if best else None
-
-
-def lowest_scoring_stop(plan: dict) -> str | None:
-    # B5'in 'otele para yetmezse düğüm çıkar' döngüsü için: en düşük puanlı gezi durağı
-    # (gezi durağı kalmadıysa yemek durağı)
-    stops = [s for d in plan["days"] for s in d["stops"]]
-    sights = [s for s in stops if s.get("kind") != "meal"]
-    pool = sights or stops
-    return min(pool, key=lambda s: s["score"])["node_id"] if pool else None
 
 
 MODE_TR = {"walk": "yürüme", "transit": "toplu taşıma", "taxi": "taksi"}

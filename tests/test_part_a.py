@@ -11,7 +11,7 @@ import pytest
 from data.node_loader import parse_time_range, read_csv
 from data.travel_matrix import NO_WALK_MIN, haversine_m
 from logs.plan_log import export_csv, save_plan
-from planner.build_plan import (MAX_STOPS_PER_DAY, build_plan, day_windows, lowest_scoring_stop)
+from planner.build_plan import MAX_STOPS_PER_DAY, build_plan, day_windows
 from planner.scoring import suitability
 from planner.validation import validate_plan
 from tests.conftest import ROOT, next_weekday
@@ -165,7 +165,7 @@ def test_exclude_node(ist):
     d = next_weekday(5)
     args = ((3, 4, 2, 3, 3), 3000, f"{d}T10:00", f"{d}T20:00")
     first = build_plan(*args, data=data)
-    removed = lowest_scoring_stop(first)
+    removed = next(s["node_id"] for x in first["days"] for s in x["stops"] if s["kind"] == "sight")
     second = build_plan(*args, exclude=[removed], data=data)
     assert removed not in {s["node_id"] for x in second["days"] for s in x["stops"]}
 

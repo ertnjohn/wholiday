@@ -36,8 +36,7 @@ REQUIRED_COLUMNS = (
     + list(DNA)
     + ["google_rating", "hint"]
 )
-# Zorunlu olmayan sütunlar (yoksa boş kabul edilir)
-OPTIONAL_COLUMNS = ("zone", "meal")
+# Zorunlu olmayan sütunlar: zone, meal (yoksa boş kabul edilir)
 MEAL_VALUES = {"lunch", "dinner", "both"}
 CLOSED = {"closed", "kapali", "kapalı", "-", "x"}
 

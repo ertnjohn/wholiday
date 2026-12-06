@@ -1,31 +1,26 @@
 # B5 (yardımcı) — Rota odaklı otel seçimi (madde 6) + bütçeye göre otel sınıfı.
 #
-# 1. Fiyat grupları: şehrin otel listesi (6 ilçe araması, ~100–120 otel) toplam fiyata göre
-#    ucuzdan pahalıya sıralanıp HOTEL_PRICE_GROUPS (5) eşit gruba bölünür:
-#        1 Ekonomik · 2 Uygun · 3 Orta · 4 Konforlu · 5 Lüks
-#    Gruplar her aramada canlı listeden çıkar; bu yüzden tarih, sezon ve enflasyonla
-#    kendiliğinden güncel kalır (sabit TL aralıkları kullanılmaz).
+# 1. Sınıflar SABİT GECELİK FİYAT BANTLARIYLA belirlenir (config.HOTEL_PRICE_BANDS):
+#        Ekonomik < 2.000 TL · Orta 2.000–3.000 · Konforlu 3.000–5.000 · Lüks 5.000–10.000 ·
+#        Üst lüks 10.000–20.000 · Saray ≥ 20.000 TL
+#    Bant sınırları gerçek SerpApi fiyatlarının dağılımına göre seçildi (Aralık 2026; ilçe
+#    aramalarından 164 otel ve 5 yıldızlı aramadan 18 otel; ayrıntı config.py'de).
+#    Gecelik fiyat kullanılır; tatil kaç gece olursa olsun sınıf değişmez.
+#    Fiyatlar değiştikçe (sezon, enflasyon) sınırlar config.py'de güncellenmelidir.
 #
-# 2. Grup seçimi: gezi planı kurulduktan sonra otele kalan para H = plan sınırı - gezi maliyeti.
-#    Ortanca fiyatı H x HOTEL_GROUP_SHARE (0,70)'i geçmeyen EN ÜST grup seçilir; hiçbiri
-#    uymuyorsa en ucuz grup. Oran, otele kalan paranın bir kısmı serbest paraya kalsın diyedir.
-#    Örnek (2 gece): grup ortancaları 2.500 / 3.800 / 5.000 / 6.800 / 12.000 TL
-#        H = 9.000 TL -> 6.300 TL'ye sığan en üst grup: 3 (Orta)
-#        H = 4.000 TL -> 2.800 TL -> 1 (Ekonomik)
+# 2. Sınıf seçimi: otele kalan paraya (money_left) en az bir otelin sığdığı EN ÜST bant seçilir.
+#    Kullanıcı bütçesinin yettiği en iyi sınıfta kalır (%15 güvenlik payı zaten ayrı).
 #
-# 3. Grup içinde seçim: yalnızca fiyatı H'ye sığan oteller aday olur. Plandaki yerlere ORTALAMA
-#    KUŞ UÇUŞU uzaklığı en az olan otel bulunur; ondan en fazla HOTEL_NEAR_SLACK_KM (0,5 km)
-#    uzak olanlar arasında Google puanı (yorum sayısına göre düzeltilmiş) en yüksek olan seçilir.
-#    Tip 2 düğümlerde (başlangıç != bitiş) iki noktanın ortası kullanılır.
-#
-# Az yorumlu otellerin puanı ortalamaya çekilir (ör. 3 yorumla 5,0 alan otel, 2.000 yorumla
-# 4,6 alan otelden daha iyi sayılmaz). Puanı olmayan ilanlar ortalamanın biraz altında sayılır.
+# 3. Bant içinde seçim: fiyatı money_left'e sığan oteller arasından plandaki yerlere ORTALAMA
+#    KUŞ UÇUŞU uzaklığı en az olan seçilir (tip 2 düğümlerde başlangıç-bitiş ortası).
+#    Ortalama uzaklığı HOTEL_MAX_AVG_KM'yi (10 km) aşan oteller (ör. havalimanı yanındaki otel)
+#    aday sayılmaz; bantta uygun otel kalmazsa bir alt banda inilir. Hiçbir bantta yoksa uzaklık
+#    sınırı aranmadan en yakın otel seçilir.
 from __future__ import annotations
 
 import config
 from data.travel_matrix import haversine_m
 
-GROUP_NAMES_5 = ("Ekonomik", "Uygun", "Orta", "Konforlu", "Lüks")
 PRIOR_RATING = 3.8       # az yorumlu otellerin puanının çekildiği ortalama
 PRIOR_COUNT = 20         # bu kadar yoruma kadar ortalamaya çekme etkisi belirgin
 UNKNOWN_RATING = 3.5     # puanı hiç olmayan ilan
@@ -56,83 +51,74 @@ def adjusted_rating(hotel: dict) -> float:
     return (rating * count + PRIOR_RATING * PRIOR_COUNT) / (count + PRIOR_COUNT)
 
 
-def group_name(index: int, count: int) -> str:
-    # index 0'dan başlar
-    if count == len(GROUP_NAMES_5):
-        return GROUP_NAMES_5[index]
-    return f"{index + 1}. fiyat grubu"
+def nightly_price(hotel: dict) -> float:
+    return hotel.get("nightly_price_try") or hotel["total_price_try"]
 
 
-def price_groups(hotels: list[dict], count: int | None = None) -> list[list[dict]]:
-    # Toplam fiyata göre ucuzdan pahalıya eşit (±1) gruplar. Otel sayısı grup sayısından azsa
-    # her otel kendi grubudur.
-    count = count or config.HOTEL_PRICE_GROUPS
-    ordered = sorted(hotels, key=lambda h: (h["total_price_try"], h["hotel_id"]))
-    n = max(1, min(count, len(ordered)))
-    size = len(ordered)
-    return [ordered[i * size // n:(i + 1) * size // n] for i in range(n)]
+def band_index(hotel: dict, bands=None) -> int:
+    # Otelin gecelik fiyatına göre bant sırası (0 = en ucuz)
+    bands = bands or config.HOTEL_PRICE_BANDS
+    price = nightly_price(hotel)
+    return max(i for i, (_, low) in enumerate(bands) if price >= low)
 
 
-def median_price(group: list[dict]) -> float:
-    prices = sorted(h["total_price_try"] for h in group)
-    mid = len(prices) // 2
-    return prices[mid] if len(prices) % 2 else (prices[mid - 1] + prices[mid]) / 2
+def band_label(index: int, bands=None) -> str:
+    # Ör. "gecelik 3.000–5.000 TL", "gecelik 5.000 TL ve üstü"
+    bands = bands or config.HOTEL_PRICE_BANDS
+    fmt = lambda x: f"{x:,.0f}".replace(",", ".")
+    low = bands[index][1]
+    if index + 1 < len(bands):
+        high = bands[index + 1][1]
+        return f"gecelik {fmt(high)} TL altı" if low == 0 else f"gecelik {fmt(low)}–{fmt(high)} TL"
+    return f"gecelik {fmt(low)} TL ve üstü"
 
 
-def pick_group(groups: list[list[dict]], money_left: float, share: float | None = None) -> int:
-    # Ortanca fiyatı money_left x share'i geçmeyen en üst grubun sırası; yoksa 0 (en ucuz)
-    share = share or config.HOTEL_GROUP_SHARE
-    target = money_left * share
-    chosen = 0
-    for i, g in enumerate(groups):
-        if g and median_price(g) <= target + 1e-6:
-            chosen = i
-    return chosen
+def price_groups(hotels: list[dict], bands=None) -> list[list[dict]]:
+    # Otelleri sabit fiyat bantlarına dağıtır (boş bant olabilir)
+    bands = bands or config.HOTEL_PRICE_BANDS
+    groups = [[] for _ in bands]
+    for h in hotels:
+        groups[band_index(h, bands)].append(h)
+    return groups
 
 
 def choose_hotel(hotels: list[dict], money_left: float,
                  points: list[tuple[float, float]]) -> tuple[dict | None, dict]:
     # money_left: plan sınırından gezi maliyeti düşüldükten sonra otele kalan para.
     # Dönüş: (seçilen otel, açıklama)  açıklama ekranda neden bu otelin seçildiğini anlatır.
-    if not any(h["total_price_try"] <= money_left + 1e-6 for h in hotels):
+    bands = config.HOTEL_PRICE_BANDS
+    affordable = [h for h in hotels if h["total_price_try"] <= money_left + 1e-6]
+    if not affordable:
         return None, {}
-    groups = price_groups(hotels)
-    g = pick_group(groups, money_left)
-    candidates = [h for h in groups[g] if h["total_price_try"] <= money_left + 1e-6]
-    # Seçilen grupta sığan otel yoksa (yalnızca en ucuz grupta olabilir) bir alt gruba inilir
-    while not candidates and g > 0:
-        g -= 1
-        candidates = [h for h in groups[g] if h["total_price_try"] <= money_left + 1e-6]
+    groups = price_groups(affordable, bands)
+    dist = {h["hotel_id"]: average_distance_km(h, points) for h in affordable} if points else {}
 
-    if points:
-        dist = {h["hotel_id"]: average_distance_km(h, points) for h in candidates}
-        nearest = min(dist.values())
-        near = [h for h in candidates
-                if dist[h["hotel_id"]] - nearest <= config.HOTEL_NEAR_SLACK_KM + 1e-9]
-        best = max(near, key=lambda h: (round(adjusted_rating(h), 6), -dist[h["hotel_id"]],
-                                        -h["total_price_try"], h["hotel_id"]))
-        extra = round(dist[best["hotel_id"]] - nearest, 2)
+    def ok(h):
+        return not points or dist[h["hotel_id"]] <= config.HOTEL_MAX_AVG_KM + 1e-9
+
+    g = next((i for i in range(len(groups) - 1, -1, -1) if any(ok(h) for h in groups[i])), None)
+    if g is None:                       # her otel çok uzak: sınır aranmadan en üst bant
+        g = max(i for i, grp in enumerate(groups) if grp)
+        candidates = groups[g]
     else:
-        # Planda durak yoksa (ör. çok kısa ziyaret) gruptaki en ucuz otel seçilir
-        best = min(candidates, key=lambda h: (h["total_price_try"], h["hotel_id"]))
-        extra = 0.0
-
+        candidates = [h for h in groups[g] if ok(h)]
+    if points:
+        best = min(candidates, key=lambda h: (dist[h["hotel_id"]], -adjusted_rating(h),
+                                              h["total_price_try"], h["hotel_id"]))
+    else:
+        # Planda durak yoksa (ör. çok kısa ziyaret) banttaki en yüksek puanlı otel
+        best = max(candidates, key=lambda h: (round(adjusted_rating(h), 6),
+                                              -h["total_price_try"], h["hotel_id"]))
     info = {
-        "reason": "rating" if extra > 0.05 else "nearest",
+        "reason": "nearest",
         "group": g + 1,
-        "group_count": len(groups),
-        "group_name": group_name(g, len(groups)),
-        "group_median_try": round(median_price(groups[g]), 2),
-        "target_try": round(money_left * config.HOTEL_GROUP_SHARE, 2),
-        "extra_km": extra,
+        "group_count": len(bands),
+        "group_name": bands[g][0],
+        "group_range": band_label(g, bands),
+        "avg_km": dist.get(best["hotel_id"]),
+        "extra_km": 0.0,
         "adjusted_rating": round(adjusted_rating(best), 2),
         "candidates": len(candidates),
         "hotel_count": len(hotels),
     }
     return best, info
-
-
-def select_hotel(hotels: list[dict], money_left: float,
-                 points: list[tuple[float, float]]) -> dict | None:
-    # Yalnızca oteli döndüren kısa yol
-    return choose_hotel(hotels, money_left, points)[0]
