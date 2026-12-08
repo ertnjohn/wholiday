@@ -1,14 +1,8 @@
 __pycache__/
-*.pyc
 .pytest_cache/
 wholiday.db
 *.db
 .streamlit/secrets.toml
-senaryo_sonuclari.csv
-plan_logs.csv
-
-# Windows indirme etiketleri (WSL'de ayrı dosya olarak görünür)
-*:Zone.Identifier
 
 # Sanal ortam
 .venv/
